@@ -1,0 +1,191 @@
+"use client";
+
+import { Suspense, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { motion } from "motion/react";
+import { signIn } from "@/lib/auth-client";
+import { cn } from "cn";
+import { Button, buttonVariants } from "@/components/ui/button";
+
+function LoginForm() {
+    const router = useRouter();
+    const searchParams = useSearchParams();
+    const product = searchParams.get("product");
+    const callbackUrl = searchParams.get("callbackUrl") || "/";
+
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
+    const [googleLoading, setGoogleLoading] = useState(false);
+
+    const handleEmailLogin = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setError("");
+        setLoading(true);
+
+        const { error: signInError } = await signIn.email({
+            email: email.trim(),
+            password,
+            callbackURL: callbackUrl,
+        });
+
+        setLoading(false);
+
+        if (signInError) {
+            setError(signInError.message || "Invalid email or password.");
+            return;
+        }
+
+        router.push(callbackUrl);
+        router.refresh();
+    };
+
+    const handleGoogleLogin = async () => {
+        setError("");
+        setGoogleLoading(true);
+        const { error: socialError } = await signIn.social({
+            provider: "google",
+            callbackURL: callbackUrl,
+        });
+        if (socialError) {
+            setError(socialError.message || "Failed to continue with Google.");
+            setGoogleLoading(false);
+        }
+    };
+
+    return (
+        <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, ease: "easeOut" }}
+            className="mx-auto w-full max-w-[420px]"
+        >
+            <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0D1025] sm:text-[32px]">
+                Log in to PixelMart
+            </h1>
+
+            {/* Contextual Notice Banner */}
+            <div className="mt-5 bg-[#EBF0FF] px-4 py-3.5 text-[13.5px] leading-[1.55] text-[#1E293B]">
+                {product
+                    ? `Log in to buy ${product}. We take you to checkout next.`
+                    : "Log in to buy products or access your downloads. We take you to checkout next."}
+            </div>
+
+            {error && (
+                <div
+                    role="alert"
+                    className="mt-4 border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-[13px] text-[#B91C1C]"
+                >
+                    {error}
+                </div>
+            )}
+
+            <form onSubmit={handleEmailLogin} className="mt-6 space-y-4">
+                <div>
+                    <label
+                        htmlFor="login-email"
+                        className="block text-[13px] font-medium text-[#0D1025]"
+                    >
+                        Email
+                    </label>
+                    <input
+                        id="login-email"
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="mt-1.5 h-11 w-full rounded-none border border-[#CBD5E1] bg-white px-3.5 text-[14px] text-[#0D1025] placeholder:text-[#94A3B8] focus:border-[#1E3CFF] focus:outline-none"
+                    />
+                </div>
+
+                <div>
+                    <label
+                        htmlFor="login-password"
+                        className="block text-[13px] font-medium text-[#0D1025]"
+                    >
+                        Password
+                    </label>
+                    <input
+                        id="login-password"
+                        type="password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Your password"
+                        className="mt-1.5 h-11 w-full rounded-none border border-[#CBD5E1] bg-white px-3.5 text-[14px] text-[#0D1025] placeholder:text-[#94A3B8] focus:border-[#1E3CFF] focus:outline-none"
+                    />
+                </div>
+
+                <Button
+                    type="submit"
+                    disabled={loading || googleLoading}
+                    className="mt-2 h-11 w-full rounded-none bg-[#1E3CFF] text-[14px] font-medium text-white hover:bg-[#1630D9]"
+                    style={{
+                        clipPath:
+                            "polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px))",
+                    }}
+                >
+                    {loading ? "Logging in..." : "Log in"}
+                </Button>
+            </form>
+
+            {/* Divider */}
+            <div className="my-6 flex items-center gap-3">
+                <span className="h-px flex-1 bg-[#E2E8F0]" />
+                <span className="text-[12.5px] text-[#64748B]">or</span>
+                <span className="h-px flex-1 bg-[#E2E8F0]" />
+            </div>
+
+            {/* Google OAuth */}
+            <button
+                type="button"
+                onClick={handleGoogleLogin}
+                disabled={loading || googleLoading}
+                className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "h-11 w-full rounded-none border-[#0D1025] bg-white text-[14px] font-semibold text-[#0D1025] hover:bg-[#F8FAFC]"
+                )}
+            >
+                {googleLoading ? "Redirecting..." : "Continue with Google"}
+            </button>
+
+            <p className="mt-6 text-[13px] text-[#475569]">
+                New to PixelMart?{" "}
+                <Link
+                    href="/register"
+                    className="font-medium text-[#1E3CFF] underline underline-offset-4 hover:text-[#1630D9]"
+                >
+                    Create an account
+                </Link>
+            </p>
+        </motion.div>
+    );
+}
+
+export default function Login() {
+    return (
+        <main className="grid min-h-[calc(100vh-68px)] w-full grid-cols-1 bg-white font-sans lg:grid-cols-2">
+            {/* Left Form Column */}
+            <div className="flex items-center justify-center px-4 py-12 sm:px-8 lg:px-12">
+                <Suspense fallback={<div className="h-96 w-full max-w-[420px]" />}>
+                    <LoginForm />
+                </Suspense>
+            </div>
+
+            {/* Right Side Image */}
+            <div className="relative hidden min-h-[540px] lg:block">
+                <Image
+                    src="/login_side_image.jpg"
+                    alt="PixelMart geometric pattern"
+                    fill
+                    priority
+                    className="object-cover"
+                />
+            </div>
+        </main>
+    );
+}

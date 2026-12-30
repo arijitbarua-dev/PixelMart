@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Menu } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Menu, ShoppingCart } from "lucide-react";
 import { cn } from "cn";
+import { signOut, useSession } from "@/lib/auth-client";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
     Sheet,
@@ -47,7 +48,26 @@ function PixelMartLogo() {
 
 export default function Navbar() {
     const pathname = usePathname();
+    const router = useRouter();
+    const { data: session, isPending } = useSession();
     const [open, setOpen] = useState(false);
+
+    const user = session?.user;
+    const initials = user?.name
+        ? user.name
+              .split(" ")
+              .map((part) => part[0])
+              .join("")
+              .slice(0, 2)
+              .toUpperCase()
+        : "U";
+
+    const handleLogout = async () => {
+        await signOut();
+        setOpen(false);
+        router.push("/");
+        router.refresh();
+    };
 
     return (
         <header className="sticky top-0 z-40 w-full border-b border-[#E8ECF4] bg-white font-sans">
@@ -91,26 +111,81 @@ export default function Navbar() {
                 </ul>
 
                 {/* Right Auth Actions (Tablet & Desktop) */}
-                <div className="hidden items-center gap-5 md:flex">
-                    <Link
-                        href="/login"
-                        className="text-[14px] font-medium tracking-[-0.01em] text-[#0F172A] transition-colors hover:text-[#1E3CFF]"
-                    >
-                        Login
-                    </Link>
-                    <Link
-                        href="/register"
-                        className={cn(
-                            buttonVariants({ size: "default" }),
-                            "h-10 rounded-none bg-[#1E3CFF] px-6 text-[14px] font-medium tracking-[-0.01em] text-white hover:bg-[#1630D9]"
-                        )}
-                        style={{
-                            clipPath:
-                                "polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px))",
-                        }}
-                    >
-                        Register
-                    </Link>
+                <div className="hidden items-center gap-4 md:flex">
+                    {isPending ? (
+                        <div className="h-10 w-32 animate-pulse bg-slate-100" />
+                    ) : user ? (
+                        <>
+                            <Link
+                                href="/cart"
+                                aria-label="Shopping cart"
+                                className="flex items-center gap-1.5 text-[#0D1025] transition-colors hover:text-[#1E3CFF]"
+                            >
+                                <ShoppingCart className="size-5 fill-[#0D1025]" />
+                                <span className="flex size-6 items-center justify-center bg-[#1E3CFF] text-[12px] font-semibold text-white">
+                                    0
+                                </span>
+                            </Link>
+
+                            <Link
+                                href="/dashboard"
+                                className={cn(
+                                    buttonVariants({ variant: "outline" }),
+                                    "h-10 rounded-none border-[#0D1025] bg-white px-5 text-[14px] font-medium text-[#0D1025] hover:bg-[#0D1025] hover:text-white"
+                                )}
+                            >
+                                Dashboard
+                            </Link>
+
+                            <Link
+                                href="/dashboard"
+                                title={user.name || user.email}
+                                className="flex size-10 shrink-0 items-center justify-center overflow-hidden bg-[#FBCFE8] text-[13px] font-bold text-[#0D1025]"
+                            >
+                                {user.image ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                        src={user.image}
+                                        alt={user.name || "User avatar"}
+                                        referrerPolicy="no-referrer"
+                                        className="h-full w-full object-cover"
+                                    />
+                                ) : (
+                                    initials
+                                )}
+                            </Link>
+
+                            <button
+                                type="button"
+                                onClick={handleLogout}
+                                className="cursor-pointer text-[14px] font-medium text-[#475569] transition-colors hover:text-[#0D1025]"
+                            >
+                                Logout
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <Link
+                                href="/login"
+                                className="text-[14px] font-medium tracking-[-0.01em] text-[#0F172A] transition-colors hover:text-[#1E3CFF]"
+                            >
+                                Login
+                            </Link>
+                            <Link
+                                href="/register"
+                                className={cn(
+                                    buttonVariants({ size: "default" }),
+                                    "h-10 rounded-none bg-[#1E3CFF] px-6 text-[14px] font-medium tracking-[-0.01em] text-white hover:bg-[#1630D9]"
+                                )}
+                                style={{
+                                    clipPath:
+                                        "polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px))",
+                                }}
+                            >
+                                Register
+                            </Link>
+                        </>
+                    )}
                 </div>
 
                 {/* Mobile Menu (shadcn Sheet) */}
@@ -163,30 +238,78 @@ export default function Navbar() {
                                 </ul>
 
                                 <div className="mt-6 flex flex-col gap-3 border-t border-[#E8ECF4] pt-6">
-                                    <Link
-                                        href="/login"
-                                        onClick={() => setOpen(false)}
-                                        className={cn(
-                                            buttonVariants({ variant: "outline" }),
-                                            "h-10 w-full justify-center text-[14px] font-medium text-[#0F172A]"
-                                        )}
-                                    >
-                                        Login
-                                    </Link>
-                                    <Link
-                                        href="/register"
-                                        onClick={() => setOpen(false)}
-                                        className={cn(
-                                            buttonVariants({ size: "default" }),
-                                            "h-10 w-full justify-center rounded-none bg-[#1E3CFF] text-[14px] font-medium text-white hover:bg-[#1630D9]"
-                                        )}
-                                        style={{
-                                            clipPath:
-                                                "polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px))",
-                                        }}
-                                    >
-                                        Register
-                                    </Link>
+                                    {user ? (
+                                        <>
+                                            <div className="flex items-center gap-3 pb-2">
+                                                <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden bg-[#FBCFE8] text-[13px] font-bold text-[#0D1025]">
+                                                    {user.image ? (
+                                                        // eslint-disable-next-line @next/next/no-img-element
+                                                        <img
+                                                            src={user.image}
+                                                            alt={user.name || "User avatar"}
+                                                            referrerPolicy="no-referrer"
+                                                            className="h-full w-full object-cover"
+                                                        />
+                                                    ) : (
+                                                        initials
+                                                    )}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-[14px] font-semibold text-[#0D1025]">
+                                                        {user.name}
+                                                    </p>
+                                                    <p className="truncate text-[12px] text-[#64748B]">
+                                                        {user.email}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <Link
+                                                href="/dashboard"
+                                                onClick={() => setOpen(false)}
+                                                className={cn(
+                                                    buttonVariants({ variant: "outline" }),
+                                                    "h-10 w-full justify-center rounded-none border-[#0D1025] text-[14px] font-medium text-[#0D1025]"
+                                                )}
+                                            >
+                                                Dashboard
+                                            </Link>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                onClick={handleLogout}
+                                                className="h-10 w-full justify-center rounded-none text-[14px] font-medium text-[#475569] hover:text-[#0D1025]"
+                                            >
+                                                Logout
+                                            </Button>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Link
+                                                href="/login"
+                                                onClick={() => setOpen(false)}
+                                                className={cn(
+                                                    buttonVariants({ variant: "outline" }),
+                                                    "h-10 w-full justify-center text-[14px] font-medium text-[#0F172A]"
+                                                )}
+                                            >
+                                                Login
+                                            </Link>
+                                            <Link
+                                                href="/register"
+                                                onClick={() => setOpen(false)}
+                                                className={cn(
+                                                    buttonVariants({ size: "default" }),
+                                                    "h-10 w-full justify-center rounded-none bg-[#1E3CFF] text-[14px] font-medium text-white hover:bg-[#1630D9]"
+                                                )}
+                                                style={{
+                                                    clipPath:
+                                                        "polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px))",
+                                                }}
+                                            >
+                                                Register
+                                            </Link>
+                                        </>
+                                    )}
                                 </div>
                             </div>
                         </SheetContent>
