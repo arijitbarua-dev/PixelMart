@@ -5,15 +5,21 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
-import { signIn } from "@/lib/auth-client";
+import { authClient, signIn } from "@/lib/auth-client";
 import { cn } from "cn";
 import { Button, buttonVariants } from "@/components/ui/button";
+
+function getDashboardPath(role?: string | null) {
+    if (role === "admin") return "/admin/overview";
+    if (role === "seller") return "/seller/overview";
+    return "/buyer/overview";
+}
 
 function LoginForm() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const product = searchParams.get("product");
-    const callbackUrl = searchParams.get("callbackUrl") || "/";
+    const callbackUrl = searchParams.get("callbackUrl");
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -29,17 +35,20 @@ function LoginForm() {
         const { error: signInError } = await signIn.email({
             email: email.trim(),
             password,
-            callbackURL: callbackUrl,
         });
 
-        setLoading(false);
-
         if (signInError) {
+            setLoading(false);
             setError(signInError.message || "Invalid email or password.");
             return;
         }
 
-        router.push(callbackUrl);
+        const sessionRes = await authClient.getSession();
+        const role = (sessionRes?.data?.user as { role?: string } | undefined)?.role;
+        const target = callbackUrl || getDashboardPath(role);
+
+        setLoading(false);
+        router.push(target);
         router.refresh();
     };
 
@@ -48,7 +57,7 @@ function LoginForm() {
         setGoogleLoading(true);
         const { error: socialError } = await signIn.social({
             provider: "google",
-            callbackURL: callbackUrl,
+            callbackURL: callbackUrl || "/dashboard",
         });
         if (socialError) {
             setError(socialError.message || "Failed to continue with Google.");

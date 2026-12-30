@@ -88,7 +88,7 @@ export default function Register() {
             email: email.trim(),
             password,
             image: photoUrl.trim() || undefined,
-            callbackURL: "/",
+            callbackURL: "/login",
         });
 
         setLoading(false);
@@ -98,7 +98,7 @@ export default function Register() {
             return;
         }
 
-        router.push("/");
+        router.push("/login");
         router.refresh();
     };
 
@@ -107,7 +107,7 @@ export default function Register() {
         setGoogleLoading(true);
         const { error: socialError } = await signIn.social({
             provider: "google",
-            callbackURL: "/",
+            callbackURL: "/dashboard",
         });
         if (socialError) {
             setError(socialError.message || "Failed to continue with Google.");
