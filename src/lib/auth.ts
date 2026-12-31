@@ -6,6 +6,8 @@ const client = new MongoClient(process.env.MONGODB_URL as string);
 const db = client.db(process.env.MONGODB_DB_NAME || "PixelMart");
 
 export const auth = betterAuth({
+  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+  trustedOrigins: [process.env.BETTER_AUTH_URL || "http://localhost:3000"],
   database: mongodbAdapter(db, {
     client,
   }),
