@@ -1,29 +1,50 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
-import { useSession } from "@/lib/auth-client";
 import { cn } from "cn";
+import {
+    getSellerProfileAction,
+    updateSellerProfileAction,
+} from "@/lib/actions/seller.actions";
 import { buttonVariants } from "@/components/ui/button";
 
 export default function SellerProfile() {
-    const { data: session } = useSession();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
+    const [loading, setLoading] = useState(true);
     const [photoUrl, setPhotoUrl] = useState("");
     const [showLinkInput, setShowLinkInput] = useState(false);
     const [uploading, setUploading] = useState(false);
-    const [storeName, setStoreName] = useState("Nodi Studio");
-    const [phone, setPhone] = useState("01XXXXXXXXX");
-    const [bio, setBio] = useState(
-        "Storefronts, portfolios and small-business templates from a two-person team."
-    );
-    const [contactEmail, setContactEmail] = useState("hello@nodi.example");
-    const [website, setWebsite] = useState("https://");
+    const [storeName, setStoreName] = useState("");
+    const [phone, setPhone] = useState("");
+    const [bio, setBio] = useState("");
+    const [contactEmail, setContactEmail] = useState("");
+    const [website, setWebsite] = useState("");
+    const [accountEmail, setAccountEmail] = useState("");
+    const [accountRole, setAccountRole] = useState("seller");
+    const [memberSince, setMemberSince] = useState("");
     const [saved, setSaved] = useState(false);
+    const [error, setError] = useState("");
 
-    const avatarSrc = photoUrl || session?.user?.image || "";
-    const accountEmail = session?.user?.email || "hello@nodi.example";
+    useEffect(() => {
+        getSellerProfileAction()
+            .then((p) => {
+                setPhotoUrl(p.image || "");
+                setStoreName(p.storeName || p.name || "");
+                setPhone(p.phone || "");
+                setBio(p.bio || "");
+                setContactEmail(p.contactEmail || p.email || "");
+                setWebsite(p.website || "");
+                setAccountEmail(p.email || "");
+                setAccountRole(p.role || "seller");
+                setMemberSince(
+                    p.createdAt ? new Date(p.createdAt).toLocaleDateString() : ""
+                );
+            })
+            .catch((err) => setError(err.message))
+            .finally(() => setLoading(false));
+    }, []);
 
     const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -46,14 +67,38 @@ export default function SellerProfile() {
         }
     };
 
-    const handleSave = (e: React.FormEvent) => {
+    const handleSave = async (e: React.FormEvent) => {
         e.preventDefault();
-        setSaved(true);
+        setError("");
+        setSaved(false);
+        try {
+            await updateSellerProfileAction({
+                storeName,
+                phone,
+                bio,
+                contactEmail,
+                website,
+                image: photoUrl,
+            });
+            setSaved(true);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Failed to save profile");
+        }
     };
+
+    if (loading) {
+        return <div className="mx-auto max-w-6xl py-10 text-[14px] text-[#64748B]">Loading profile...</div>;
+    }
+
+    const initials = (storeName || accountEmail || "S")
+        .split(" ")
+        .map((n) => n[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase();
 
     return (
         <div className="mx-auto max-w-6xl space-y-6">
-            {/* Header Row */}
             <div>
                 <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0D1025]">
                     Profile
@@ -65,10 +110,13 @@ export default function SellerProfile() {
                     Profile changes saved.
                 </div>
             )}
+            {error && (
+                <div className="border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#B91C1C]">
+                    {error}
+                </div>
+            )}
 
-            {/* Top 2 Columns */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                {/* Edit Profile */}
                 <form
                     onSubmit={handleSave}
                     className="border border-[#E2E8F0] bg-white p-5 sm:p-6 lg:col-span-7"
@@ -79,16 +127,16 @@ export default function SellerProfile() {
 
                     <div className="mt-5 flex flex-wrap items-center gap-4">
                         <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden bg-[#FACC35] text-[20px] font-bold text-[#0D1025]">
-                            {avatarSrc ? (
+                            {photoUrl ? (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
-                                    src={avatarSrc}
+                                    src={photoUrl}
                                     alt={storeName}
                                     referrerPolicy="no-referrer"
                                     className="h-full w-full object-cover"
                                 />
                             ) : (
-                                "NS"
+                                initials
                             )}
                         </div>
 
@@ -198,6 +246,7 @@ export default function SellerProfile() {
                                 type="url"
                                 value={website}
                                 onChange={(e) => setWebsite(e.target.value)}
+                                placeholder="https://"
                                 className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
                             />
                         </div>
@@ -217,20 +266,9 @@ export default function SellerProfile() {
                         >
                             Save changes
                         </button>
-                        <button
-                            type="button"
-                            onClick={() => setSaved(false)}
-                            className={cn(
-                                buttonVariants({ variant: "outline" }),
-                                "h-10 rounded-none border-[#0D1025] bg-white px-5 text-[13.5px] font-medium text-[#0D1025]"
-                            )}
-                        >
-                            Cancel
-                        </button>
                     </div>
                 </form>
 
-                {/* Account Card */}
                 <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6 lg:col-span-5">
                     <h2 className="text-[16px] font-semibold text-[#0D1025]">Account</h2>
 
@@ -241,7 +279,9 @@ export default function SellerProfile() {
                         </div>
                         <div className="flex items-center justify-between gap-4">
                             <dt className="text-[#64748B]">Role</dt>
-                            <dd className="font-semibold text-[#0D1025]">Seller</dd>
+                            <dd className="font-semibold capitalize text-[#0D1025]">
+                                {accountRole}
+                            </dd>
                         </div>
                         <div className="flex items-center justify-between gap-4">
                             <dt className="text-[#64748B]">Account status</dt>
@@ -252,10 +292,12 @@ export default function SellerProfile() {
                                 </span>
                             </dd>
                         </div>
-                        <div className="flex items-center justify-between gap-4">
-                            <dt className="text-[#64748B]">Member since</dt>
-                            <dd className="font-semibold text-[#0D1025]">3 March 2025</dd>
-                        </div>
+                        {memberSince && (
+                            <div className="flex items-center justify-between gap-4">
+                                <dt className="text-[#64748B]">Member since</dt>
+                                <dd className="font-semibold text-[#0D1025]">{memberSince}</dd>
+                            </div>
+                        )}
                     </dl>
 
                     <p className="mt-6 text-[12px] leading-[1.55] text-[#64748B]">

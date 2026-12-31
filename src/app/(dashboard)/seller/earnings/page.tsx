@@ -1,53 +1,66 @@
 "use client";
 
-const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const monthlyData = [
-    { net: 50, commission: 6 },
-    { net: 60, commission: 7 },
-    { net: 68, commission: 8 },
-    { net: 78, commission: 9 },
-    { net: 88, commission: 10 },
-    { net: 99, commission: 11 },
-    { net: 107, commission: 12 },
-    { net: 116, commission: 13 },
-    { net: 125, commission: 14 },
-    { net: 143, commission: 16 },
-    { net: 162, commission: 18 },
-    { net: 194, commission: 21 },
-];
-
-const earningsHistory = [
-    { month: "December 2026", sales: 156, gross: "৳215,300", commission: "৳21,530", net: "৳193,770" },
-    { month: "November 2026", sales: 131, gross: "৳179,500", commission: "৳17,950", net: "৳161,550" },
-    { month: "October 2026", sales: 118, gross: "৳159,300", commission: "৳15,930", net: "৳143,370" },
-    { month: "September 2026", sales: 102, gross: "৳138,700", commission: "৳13,870", net: "৳124,830" },
-    { month: "August 2026", sales: 97, gross: "৳129,000", commission: "৳12,900", net: "৳116,100" },
-    { month: "July 2026", sales: 88, gross: "৳118,800", commission: "৳11,880", net: "৳106,920" },
-];
+import { useEffect, useState } from "react";
+import {
+    getSellerEarningsAction,
+    type SellerEarningsResponse,
+} from "@/lib/actions/seller.actions";
 
 export default function SellerEarnings() {
+    const [data, setData] = useState<SellerEarningsResponse | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+
+    useEffect(() => {
+        getSellerEarningsAction()
+            .then(setData)
+            .catch((err) => setError(err.message))
+            .finally(() => setLoading(false));
+    }, []);
+
+    if (loading) {
+        return <div className="mx-auto max-w-6xl py-10 text-[14px] text-[#64748B]">Loading earnings...</div>;
+    }
+
+    if (error || !data) {
+        return (
+            <div className="mx-auto max-w-6xl space-y-4">
+                <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0D1025]">
+                    Earnings
+                </h1>
+                <div className="border border-[#FECACA] bg-[#FEF2F2] p-4 text-[13.5px] text-[#B91C1C]">
+                    {error || "Failed to load earnings."}
+                </div>
+            </div>
+        );
+    }
+
+    const maxBar = Math.max(
+        1,
+        ...data.monthlyBreakdown.map((m) => m.grossSales)
+    );
+
     return (
         <div className="mx-auto max-w-6xl space-y-6">
             <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0D1025]">
                 Earnings
             </h1>
 
-            {/* 3-Column KPI Strip */}
             <div className="grid grid-cols-1 divide-y divide-[#E2E8F0] border border-[#E2E8F0] bg-white md:grid-cols-3 md:divide-x md:divide-y-0">
                 <div className="p-6">
                     <p className="text-[12.5px] text-[#475569]">Total gross sales</p>
                     <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] text-[#0D1025]">
-                        ৳1,431,000
+                        ৳{data.totalGrossSales.toLocaleString()}
                     </p>
                     <p className="mt-1.5 text-[12px] text-[#64748B]">
-                        Verified paid orders in 2026
+                        Verified paid orders
                     </p>
                 </div>
 
                 <div className="p-6">
                     <p className="text-[12.5px] text-[#475569]">Platform commission</p>
                     <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] text-[#0D1025]">
-                        ৳143,100
+                        ৳{data.platformCommission.toLocaleString()}
                     </p>
                     <p className="mt-1.5 text-[12px] text-[#64748B]">
                         10% of each sale
@@ -57,7 +70,7 @@ export default function SellerEarnings() {
                 <div className="bg-[#1E3CFF] p-6 text-white">
                     <p className="text-[12.5px] text-white/85">Estimated net earnings</p>
                     <p className="mt-2 text-[28px] font-bold tracking-[-0.02em]">
-                        ৳1,287,900
+                        ৳{data.estimatedNetEarnings.toLocaleString()}
                     </p>
                     <p className="mt-1.5 text-[12px] text-white/80">
                         90% of each sale
@@ -65,7 +78,6 @@ export default function SellerEarnings() {
                 </div>
             </div>
 
-            {/* Stacked Bar Chart */}
             <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                 <h2 className="text-[16px] font-semibold text-[#0D1025]">
                     Net earnings and commission by month
@@ -83,30 +95,18 @@ export default function SellerEarnings() {
                 </div>
 
                 <div className="mt-6 flex h-56 items-end gap-2.5 border-b border-[#E2E8F0] pb-2 sm:gap-4">
-                    {monthlyData.map((bar, i) => {
-                        const netPct = Math.round((bar.net / 240) * 100);
-                        const commPct = Math.round((bar.commission / 240) * 100);
-                        const isLast = i === monthlyData.length - 1;
-
+                    {data.monthlyBreakdown.map((bar) => {
+                        const netPx = bar.netEarnings > 0 ? Math.max(8, Math.round((bar.netEarnings / maxBar) * 180)) : 0;
+                        const commPx = bar.commission > 0 ? Math.max(3, Math.round((bar.commission / maxBar) * 180)) : 0;
                         return (
                             <div
-                                key={months[i]}
+                                key={bar.month}
+                                title={`${bar.month}: Net ৳${bar.netEarnings.toLocaleString()}`}
                                 className="flex h-full flex-1 flex-col items-center justify-end"
                             >
-                                {isLast && (
-                                    <span className="mb-1 text-[11px] font-semibold text-[#0D1025]">
-                                        215K
-                                    </span>
-                                )}
                                 <div className="flex w-full max-w-[28px] flex-col">
-                                    <div
-                                        className="w-full bg-[#D97706]"
-                                        style={{ height: `${Math.max(4, commPct * 2)}px` }}
-                                    />
-                                    <div
-                                        className="w-full bg-[#1E3CFF]"
-                                        style={{ height: `${Math.max(12, netPct * 2)}px` }}
-                                    />
+                                    <div className="w-full bg-[#D97706]" style={{ height: `${commPx}px` }} />
+                                    <div className="w-full bg-[#1E3CFF]" style={{ height: `${netPx}px` }} />
                                 </div>
                             </div>
                         );
@@ -114,15 +114,14 @@ export default function SellerEarnings() {
                 </div>
 
                 <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#64748B]">
-                    {months.map((m) => (
-                        <span key={m} className="flex-1 text-center">
-                            {m}
+                    {data.monthlyBreakdown.map((m) => (
+                        <span key={m.month} className="flex-1 text-center">
+                            {m.month}
                         </span>
                     ))}
                 </div>
             </section>
 
-            {/* Earnings History Table */}
             <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                 <h2 className="text-[17px] font-semibold text-[#0D1025]">
                     Earnings history
@@ -140,45 +139,27 @@ export default function SellerEarnings() {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-[#E2E8F0]">
-                            {earningsHistory.map((row) => (
+                            {data.monthlyBreakdown.map((row) => (
                                 <tr key={row.month} className="hover:bg-[#F8FAFC]">
                                     <td className="px-4 py-3.5 font-semibold text-[#0D1025]">
                                         {row.month}
                                     </td>
                                     <td className="px-4 py-3.5 text-right text-[#1E293B]">
-                                        {row.sales}
+                                        {row.paidSales}
                                     </td>
                                     <td className="px-4 py-3.5 text-right text-[#1E293B]">
-                                        {row.gross}
+                                        ৳{row.grossSales.toLocaleString()}
                                     </td>
                                     <td className="px-4 py-3.5 text-right text-[#475569]">
-                                        {row.commission}
+                                        ৳{row.commission.toLocaleString()}
                                     </td>
                                     <td className="px-4 py-3.5 text-right font-semibold text-[#0D1025]">
-                                        {row.net}
+                                        ৳{row.netEarnings.toLocaleString()}
                                     </td>
                                 </tr>
                             ))}
                         </tbody>
                     </table>
-                </div>
-
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#E2E8F0] pt-4 text-[12.5px] text-[#64748B]">
-                    <span>Showing 6 of 12 months</span>
-                    <div className="flex items-center gap-1.5">
-                        <button type="button" className="border border-[#E2E8F0] px-3 py-1.5 text-[#94A3B8]">
-                            Previous
-                        </button>
-                        <button type="button" className="bg-[#0D1025] px-3 py-1.5 font-semibold text-white">
-                            1
-                        </button>
-                        <button type="button" className="border border-[#E2E8F0] px-3 py-1.5 text-[#0D1025]">
-                            2
-                        </button>
-                        <button type="button" className="border border-[#E2E8F0] px-3 py-1.5 text-[#0D1025]">
-                            Next
-                        </button>
-                    </div>
                 </div>
             </section>
         </div>

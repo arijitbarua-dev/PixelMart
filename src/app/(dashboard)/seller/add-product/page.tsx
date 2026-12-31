@@ -2,8 +2,13 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Upload, X } from "lucide-react";
 import { cn } from "cn";
+import {
+    createSellerProductAction,
+    uploadSellerProductFileAction,
+} from "@/lib/actions/seller.actions";
 import { buttonVariants } from "@/components/ui/button";
 
 const categories = [
@@ -18,7 +23,32 @@ const categories = [
 
 const fileTypes = ["FIG", "ZIP", "PDF", "PSD", "SVG", "PPTX"];
 
+function readFileAsBase64(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const result = String(reader.result || "");
+            const base64 = result.includes(",") ? result.split(",")[1] : result;
+            resolve(base64);
+        };
+        reader.onerror = () => reject(new Error("Failed to read file"));
+        reader.readAsDataURL(file);
+    });
+}
+
+async function uploadImageToImgBB(file: File): Promise<string> {
+    const formData = new FormData();
+    formData.append("image", file);
+    const res = await fetch("/api/upload", { method: "POST", body: formData });
+    const data = await res.json();
+    if (!res.ok || !data.url) {
+        throw new Error(data.error || "Image upload failed");
+    }
+    return data.url;
+}
+
 export default function AddProduct() {
+    const router = useRouter();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const thumbInputRef = useRef<HTMLInputElement>(null);
     const previewInputRef = useRef<HTMLInputElement>(null);
@@ -28,15 +58,23 @@ export default function AddProduct() {
     const [tags, setTags] = useState("");
     const [shortDesc, setShortDesc] = useState("");
     const [fullDesc, setFullDesc] = useState("");
-    const [regularPrice, setRegularPrice] = useState("2200");
+    const [regularPrice, setRegularPrice] = useState("");
     const [discountPrice, setDiscountPrice] = useState("");
-    const [fileName, setFileName] = useState("booking-app-kit.fig");
-    const [fileProgress] = useState(62);
-    const [fileType, setFileType] = useState("FIG");
-    const [fileSize, setFileSize] = useState("74 MB");
-    const [thumbName, setThumbName] = useState("");
-    const [previewCount, setPreviewCount] = useState(0);
-    const [submitted, setSubmitted] = useState(false);
+
+    const [thumbnailUrl, setThumbnailUrl] = useState("");
+    const [previewImages, setPreviewImages] = useState<string[]>([]);
+    const [uploadingThumb, setUploadingThumb] = useState(false);
+    const [uploadingPreviews, setUploadingPreviews] = useState(false);
+
+    const [storageKey, setStorageKey] = useState("");
+    const [fileName, setFileName] = useState("");
+    const [fileProgress, setFileProgress] = useState(0);
+    const [fileType, setFileType] = useState("ZIP");
+    const [fileSize, setFileSize] = useState("");
+    const [uploadingFile, setUploadingFile] = useState(false);
+
+    const [submitting, setSubmitting] = useState(false);
+    const [error, setError] = useState("");
 
     const regNum = Number(regularPrice) || 0;
     const discNum = Number(discountPrice) || 0;
@@ -45,24 +83,101 @@ export default function AddProduct() {
 
     const effectivePrice = hasDiscount && !isDiscountInvalid ? discNum : regNum;
     const commission = Math.round(effectivePrice * 0.1);
-    const earnings = effectivePrice - commission;
+    const earnings = Math.max(0, effectivePrice - commission);
 
-    const handleProductFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleThumbUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        setFileName(file.name);
-        const mb = Math.max(1, Math.round(file.size / (1024 * 1024)));
-        setFileSize(`${mb} MB`);
-        const ext = file.name.split(".").pop()?.toUpperCase();
-        if (ext && fileTypes.includes(ext)) {
-            setFileType(ext);
+        setError("");
+        setUploadingThumb(true);
+        try {
+            const url = await uploadImageToImgBB(file);
+            setThumbnailUrl(url);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Failed to upload thumbnail");
+        } finally {
+            setUploadingThumb(false);
         }
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handlePreviewsUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length < 2 || files.length > 6) {
+            setError("Please select between 2 and 6 preview images.");
+            return;
+        }
+        setError("");
+        setUploadingPreviews(true);
+        try {
+            const urls = await Promise.all(files.map(uploadImageToImgBB));
+            setPreviewImages(urls);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Failed to upload preview images");
+        } finally {
+            setUploadingPreviews(false);
+        }
+    };
+
+    const handleProductFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setError("");
+        setFileName(file.name);
+        setFileProgress(25);
+        setUploadingFile(true);
+
+        try {
+            const ext = file.name.split(".").pop()?.toUpperCase() || fileType;
+            const base64Data = await readFileAsBase64(file);
+            setFileProgress(65);
+
+            const res = await uploadSellerProductFileAction({
+                fileName: file.name,
+                fileType: ext,
+                fileSizeBytes: file.size,
+                base64Data,
+            });
+
+            setStorageKey(res.storageKey);
+            setFileType(res.fileType);
+            setFileSize(res.fileSize);
+            setFileProgress(100);
+        } catch (err) {
+            setFileProgress(0);
+            setStorageKey("");
+            setError(err instanceof Error ? err.message : "File upload failed");
+        } finally {
+            setUploadingFile(false);
+        }
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (isDiscountInvalid) return;
-        setSubmitted(true);
+        setError("");
+        setSubmitting(true);
+
+        try {
+            await createSellerProductAction({
+                name,
+                category,
+                tags,
+                shortDescription: shortDesc,
+                fullDescription: fullDesc,
+                regularPrice: Number(regularPrice),
+                discountPrice: hasDiscount ? Number(discountPrice) : null,
+                thumbnailUrl,
+                previewImages,
+                storageKey,
+                fileType,
+                fileSize,
+            });
+            router.push("/seller/products");
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Failed to submit product");
+        } finally {
+            setSubmitting(false);
+        }
     };
 
     return (
@@ -71,16 +186,14 @@ export default function AddProduct() {
                 Add Product
             </h1>
 
-            {submitted && (
-                <div className="border border-[#BBF7D0] bg-[#DCFCE7] px-4 py-3 text-[13.5px] font-medium text-[#166534]">
-                    Product submitted for review as Pending. It will go on sale after an admin approves it.
+            {error && (
+                <div className="border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13.5px] text-[#B91C1C]">
+                    {error}
                 </div>
             )}
 
             <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                {/* Left Column */}
                 <div className="space-y-6 lg:col-span-7">
-                    {/* Product Information */}
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <h2 className="text-[16px] font-semibold text-[#0D1025]">
                             Product information
@@ -96,7 +209,7 @@ export default function AddProduct() {
                                     required
                                     value={name}
                                     onChange={(e) => setName(e.target.value)}
-                                    placeholder="Dokan storefront template"
+                                    placeholder="Product title"
                                     className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] placeholder:text-[#94A3B8] focus:border-[#1E3CFF] focus:outline-none"
                                 />
                             </div>
@@ -107,6 +220,7 @@ export default function AddProduct() {
                                         Category
                                     </label>
                                     <select
+                                        required
                                         value={category}
                                         onChange={(e) => setCategory(e.target.value)}
                                         className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
@@ -143,6 +257,7 @@ export default function AddProduct() {
                                 </label>
                                 <input
                                     type="text"
+                                    required
                                     maxLength={120}
                                     value={shortDesc}
                                     onChange={(e) => setShortDesc(e.target.value)}
@@ -160,6 +275,7 @@ export default function AddProduct() {
                                 </label>
                                 <textarea
                                     rows={4}
+                                    required
                                     value={fullDesc}
                                     onChange={(e) => setFullDesc(e.target.value)}
                                     placeholder="What is included, who it is for and how to use it"
@@ -169,7 +285,6 @@ export default function AddProduct() {
                         </div>
                     </section>
 
-                    {/* Images */}
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <h2 className="text-[16px] font-semibold text-[#0D1025]">Images</h2>
 
@@ -181,24 +296,27 @@ export default function AddProduct() {
                                 <div className="mt-1.5 flex h-40 flex-col items-center justify-center border border-dashed border-[#94A3B8] bg-[#F8FAFC] px-4 text-center">
                                     <Upload className="size-5 text-[#1E3CFF]" />
                                     <p className="mt-2 text-[11.5px] text-[#475569]">
-                                        {thumbName || "One image, 4:3, at least 1200 px wide"}
+                                        {thumbnailUrl
+                                            ? "Thumbnail uploaded"
+                                            : "One image, 4:3, at least 1200 px wide"}
                                     </p>
                                     <input
                                         ref={thumbInputRef}
                                         type="file"
                                         accept="image/png,image/jpeg"
-                                        onChange={(e) => setThumbName(e.target.files?.[0]?.name || "")}
+                                        onChange={handleThumbUpload}
                                         className="hidden"
                                     />
                                     <button
                                         type="button"
+                                        disabled={uploadingThumb}
                                         onClick={() => thumbInputRef.current?.click()}
                                         className={cn(
                                             buttonVariants({ variant: "outline", size: "sm" }),
                                             "mt-3 h-8 rounded-none border-[#0D1025] bg-white px-4 text-[12px] font-medium text-[#0D1025]"
                                         )}
                                     >
-                                        Choose image
+                                        {uploadingThumb ? "Uploading..." : "Choose image"}
                                     </button>
                                 </div>
                             </div>
@@ -210,8 +328,8 @@ export default function AddProduct() {
                                 <div className="mt-1.5 flex h-40 flex-col items-center justify-center border border-dashed border-[#94A3B8] bg-[#F8FAFC] px-4 text-center">
                                     <Upload className="size-5 text-[#1E3CFF]" />
                                     <p className="mt-2 text-[11.5px] text-[#475569]">
-                                        {previewCount > 0
-                                            ? `${previewCount} image(s) selected`
+                                        {previewImages.length > 0
+                                            ? `${previewImages.length} preview image(s) uploaded`
                                             : "2 to 6 images, PNG or JPG"}
                                     </p>
                                     <input
@@ -219,25 +337,25 @@ export default function AddProduct() {
                                         type="file"
                                         multiple
                                         accept="image/png,image/jpeg"
-                                        onChange={(e) => setPreviewCount(e.target.files?.length || 0)}
+                                        onChange={handlePreviewsUpload}
                                         className="hidden"
                                     />
                                     <button
                                         type="button"
+                                        disabled={uploadingPreviews}
                                         onClick={() => previewInputRef.current?.click()}
                                         className={cn(
                                             buttonVariants({ variant: "outline", size: "sm" }),
                                             "mt-3 h-8 rounded-none border-[#0D1025] bg-white px-4 text-[12px] font-medium text-[#0D1025]"
                                         )}
                                     >
-                                        Choose images
+                                        {uploadingPreviews ? "Uploading..." : "Choose images"}
                                     </button>
                                 </div>
                             </div>
                         </div>
                     </section>
 
-                    {/* Price */}
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <h2 className="text-[16px] font-semibold text-[#0D1025]">Price</h2>
 
@@ -248,9 +366,11 @@ export default function AddProduct() {
                                 </label>
                                 <input
                                     type="number"
-                                    min={0}
+                                    required
+                                    min={1}
                                     value={regularPrice}
                                     onChange={(e) => setRegularPrice(e.target.value)}
+                                    placeholder="0"
                                     className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
                                 />
                             </div>
@@ -299,9 +419,7 @@ export default function AddProduct() {
                     </section>
                 </div>
 
-                {/* Right Column */}
                 <div className="space-y-6 lg:col-span-5">
-                    {/* Product File */}
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <h2 className="text-[16px] font-semibold text-[#0D1025]">
                             Product file
@@ -324,30 +442,34 @@ export default function AddProduct() {
                                 />
                                 <button
                                     type="button"
+                                    disabled={uploadingFile}
                                     onClick={() => fileInputRef.current?.click()}
                                     className={cn(
                                         buttonVariants({ variant: "outline", size: "sm" }),
                                         "mt-3 h-8 rounded-none border-[#0D1025] bg-white px-4 text-[12px] font-medium text-[#0D1025]"
                                     )}
                                 >
-                                    Choose file
+                                    {uploadingFile ? "Uploading..." : "Choose file"}
                                 </button>
                             </div>
                         </div>
 
-                        {/* File Progress */}
-                        <div className="mt-4 border border-[#E2E8F0] p-3">
-                            <div className="flex items-center justify-between text-[12.5px]">
-                                <span className="font-semibold text-[#0D1025]">{fileName}</span>
-                                <span className="text-[#475569]">{fileProgress}%</span>
+                        {fileName && (
+                            <div className="mt-4 border border-[#E2E8F0] p-3">
+                                <div className="flex items-center justify-between text-[12.5px]">
+                                    <span className="truncate font-semibold text-[#0D1025]">
+                                        {fileName}
+                                    </span>
+                                    <span className="text-[#475569]">{fileProgress}%</span>
+                                </div>
+                                <div className="mt-2 h-1.5 w-full bg-[#E2E8F0]">
+                                    <div
+                                        className="h-full bg-[#1E3CFF] transition-all"
+                                        style={{ width: `${fileProgress}%` }}
+                                    />
+                                </div>
                             </div>
-                            <div className="mt-2 h-1.5 w-full bg-[#E2E8F0]">
-                                <div
-                                    className="h-full bg-[#1E3CFF]"
-                                    style={{ width: `${fileProgress}%` }}
-                                />
-                            </div>
-                        </div>
+                        )}
 
                         <div className="mt-4 space-y-4">
                             <div>
@@ -373,13 +495,11 @@ export default function AddProduct() {
                                 </label>
                                 <input
                                     type="text"
+                                    readOnly
                                     value={fileSize}
-                                    onChange={(e) => setFileSize(e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                                    placeholder="Filled in from the file"
+                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-[#F8FAFC] px-3 text-[13.5px] text-[#0D1025]"
                                 />
-                                <p className="mt-1 text-[11.5px] text-[#64748B]">
-                                    Filled in from the file.
-                                </p>
                             </div>
 
                             <p className="text-[12px] leading-[1.5] text-[#64748B]">
@@ -388,7 +508,6 @@ export default function AddProduct() {
                         </div>
                     </section>
 
-                    {/* Submit Card */}
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <p className="text-[12.5px] leading-[1.55] text-[#475569]">
                             Your product is saved as Pending. It goes on sale after an admin approves it.
@@ -397,6 +516,7 @@ export default function AddProduct() {
                         <div className="mt-4 space-y-2.5">
                             <button
                                 type="submit"
+                                disabled={submitting || uploadingFile || uploadingThumb || uploadingPreviews}
                                 className={cn(
                                     buttonVariants({ size: "default" }),
                                     "h-10 w-full rounded-none bg-[#1E3CFF] text-[13.5px] font-medium text-white hover:bg-[#1630D9]"
@@ -406,7 +526,7 @@ export default function AddProduct() {
                                         "polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px))",
                                 }}
                             >
-                                Send for review
+                                {submitting ? "Submitting..." : "Send for review"}
                             </button>
 
                             <Link

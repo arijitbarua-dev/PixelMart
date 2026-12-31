@@ -1,33 +1,159 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
 import { Upload, X } from "lucide-react";
 import { cn } from "cn";
+import {
+    getSellerProductByIdAction,
+    updateSellerProductAction,
+    uploadSellerProductFileAction,
+} from "@/lib/actions/seller.actions";
 import { buttonVariants } from "@/components/ui/button";
 
+function readFileAsBase64(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const result = String(reader.result || "");
+            resolve(result.includes(",") ? result.split(",")[1] : result);
+        };
+        reader.onerror = () => reject(new Error("Failed to read file"));
+        reader.readAsDataURL(file);
+    });
+}
+
+async function uploadImageToImgBB(file: File): Promise<string> {
+    const formData = new FormData();
+    formData.append("image", file);
+    const res = await fetch("/api/upload", { method: "POST", body: formData });
+    const data = await res.json();
+    if (!res.ok || !data.url) throw new Error(data.error || "Upload failed");
+    return data.url;
+}
+
 export default function UpdateProductPage() {
-    const [name, setName] = useState("Storefront icon pack");
-    const [category, setCategory] = useState("Graphics");
-    const [tags, setTags] = useState("Icons, Storefront, SVG");
-    const [shortDesc, setShortDesc] = useState("A matching set of icons for online shops, in SVG.");
-    const [fullDesc, setFullDesc] = useState(
-        "Cart, delivery, payment and account icons drawn on one pixel grid. Each icon is a separate SVG file, so you can recolor it in your code or your design tool."
-    );
-    const [regularPrice, setRegularPrice] = useState("600");
+    const { id } = useParams<{ id: string }>();
+    const router = useRouter();
+
+    const [loading, setLoading] = useState(true);
+    const [status, setStatus] = useState("pending");
+    const [rejectionReason, setRejectionReason] = useState<string | null>(null);
+    const [name, setName] = useState("");
+    const [category, setCategory] = useState("");
+    const [tags, setTags] = useState("");
+    const [shortDesc, setShortDesc] = useState("");
+    const [fullDesc, setFullDesc] = useState("");
+    const [regularPrice, setRegularPrice] = useState("");
     const [discountPrice, setDiscountPrice] = useState("");
+    const [thumbnailUrl, setThumbnailUrl] = useState("");
+    const [previewImages, setPreviewImages] = useState<string[]>([]);
+    const [storageKey, setStorageKey] = useState("");
     const [fileType, setFileType] = useState("ZIP");
-    const [fileSize, setFileSize] = useState("9 MB");
-    const [saved, setSaved] = useState(false);
+    const [fileSize, setFileSize] = useState("");
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
+
+    useEffect(() => {
+        if (!id) return;
+        getSellerProductByIdAction(id)
+            .then((p) => {
+                setStatus(p.status);
+                setRejectionReason(p.rejectionReason || null);
+                setName(p.name);
+                setCategory(p.category);
+                setTags((p.tags || []).join(", "));
+                setShortDesc(p.shortDescription || "");
+                setFullDesc(p.fullDescription || "");
+                setRegularPrice(String(p.regularPrice));
+                setDiscountPrice(
+                    p.discountPrice !== null && p.discountPrice !== undefined
+                        ? String(p.discountPrice)
+                        : ""
+                );
+                setThumbnailUrl(p.thumbnailUrl || "");
+                setPreviewImages(p.previewImages || []);
+                setStorageKey(p.storageKey || "");
+                setFileType(p.fileType || "ZIP");
+                setFileSize(p.fileSize || "");
+            })
+            .catch((err) => setError(err.message))
+            .finally(() => setLoading(false));
+    }, [id]);
 
     const regNum = Number(regularPrice) || 0;
-    const commission = Math.round(regNum * 0.1);
-    const earnings = regNum - commission;
+    const discNum = Number(discountPrice) || 0;
+    const effective = discountPrice.trim() && discNum < regNum ? discNum : regNum;
+    const commission = Math.round(effective * 0.1);
+    const earnings = Math.max(0, effective - commission);
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        setSaved(true);
+    const handleReplaceThumb = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const url = await uploadImageToImgBB(file);
+        setThumbnailUrl(url);
     };
+
+    const handleReplacePreviews = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length < 2 || files.length > 6) {
+            setError("Select between 2 and 6 preview images.");
+            return;
+        }
+        const urls = await Promise.all(files.map(uploadImageToImgBB));
+        setPreviewImages(urls);
+    };
+
+    const handleReplaceFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const ext = file.name.split(".").pop()?.toUpperCase() || fileType;
+        const base64Data = await readFileAsBase64(file);
+        const res = await uploadSellerProductFileAction({
+            fileName: file.name,
+            fileType: ext,
+            fileSizeBytes: file.size,
+            base64Data,
+        });
+        setStorageKey(res.storageKey);
+        setFileType(res.fileType);
+        setFileSize(res.fileSize);
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setError("");
+        setSaving(true);
+        try {
+            await updateSellerProductAction(id, {
+                name,
+                category,
+                tags: tags
+                    .split(",")
+                    .map((t) => t.trim())
+                    .filter(Boolean),
+                shortDescription: shortDesc,
+                fullDescription: fullDesc,
+                regularPrice: Number(regularPrice),
+                discountPrice: discountPrice.trim() ? Number(discountPrice) : null,
+                thumbnailUrl,
+                previewImages,
+                storageKey,
+                fileType,
+                fileSize,
+            });
+            router.push("/seller/products");
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Failed to update product");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    if (loading) {
+        return <div className="mx-auto max-w-6xl py-10 text-[14px] text-[#64748B]">Loading product...</div>;
+    }
 
     return (
         <div className="mx-auto max-w-6xl space-y-6">
@@ -36,10 +162,12 @@ export default function UpdateProductPage() {
                     <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0D1025]">
                         Update Product
                     </h1>
-                    <span className="inline-flex items-center gap-1 bg-[#FEE2E2] px-2.5 py-1 text-[11.5px] font-semibold text-[#B91C1C]">
-                        <X className="size-3" />
-                        Rejected
-                    </span>
+                    {status === "rejected" && (
+                        <span className="inline-flex items-center gap-1 bg-[#FEE2E2] px-2.5 py-1 text-[11.5px] font-semibold text-[#B91C1C]">
+                            <X className="size-3" />
+                            Rejected
+                        </span>
+                    )}
                 </div>
                 <Link
                     href="/seller/products"
@@ -49,14 +177,15 @@ export default function UpdateProductPage() {
                 </Link>
             </div>
 
-            {/* Admin Rejection Banner */}
-            <div className="border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#991B1B]">
-                <span className="font-semibold">Reason from the admin:</span> Preview images are missing. Add at least 2 and send it again.
-            </div>
+            {status === "rejected" && rejectionReason && (
+                <div className="border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#991B1B]">
+                    <span className="font-semibold">Reason from the admin:</span> {rejectionReason}
+                </div>
+            )}
 
-            {saved && (
-                <div className="border border-[#BBF7D0] bg-[#DCFCE7] px-4 py-3 text-[13px] font-medium text-[#166534]">
-                    Changes saved and sent back to Pending for admin review.
+            {error && (
+                <div className="border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#B91C1C]">
+                    {error}
                 </div>
             )}
 
@@ -66,7 +195,6 @@ export default function UpdateProductPage() {
                         <h2 className="text-[16px] font-semibold text-[#0D1025]">
                             Product information
                         </h2>
-
                         <div className="mt-5 space-y-4">
                             <div>
                                 <label className="block text-[13px] font-medium text-[#0D1025]">
@@ -74,12 +202,12 @@ export default function UpdateProductPage() {
                                 </label>
                                 <input
                                     type="text"
+                                    required
                                     value={name}
                                     onChange={(e) => setName(e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
                                 />
                             </div>
-
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div>
                                     <label className="block text-[13px] font-medium text-[#0D1025]">
@@ -88,15 +216,17 @@ export default function UpdateProductPage() {
                                     <select
                                         value={category}
                                         onChange={(e) => setCategory(e.target.value)}
-                                        className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                                        className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
                                     >
-                                        <option value="Graphics">Graphics</option>
                                         <option value="Website templates">Website templates</option>
                                         <option value="UI kits">UI kits</option>
+                                        <option value="Source code">Source code</option>
+                                        <option value="Graphics">Graphics</option>
+                                        <option value="Illustrations">Illustrations</option>
                                         <option value="E-books">E-books</option>
+                                        <option value="Presentations">Presentations</option>
                                     </select>
                                 </div>
-
                                 <div>
                                     <label className="block text-[13px] font-medium text-[#0D1025]">
                                         Tags
@@ -105,14 +235,10 @@ export default function UpdateProductPage() {
                                         type="text"
                                         value={tags}
                                         onChange={(e) => setTags(e.target.value)}
-                                        className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                                        className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
                                     />
-                                    <p className="mt-1 text-[11.5px] text-[#64748B]">
-                                        Separate tags with a comma.
-                                    </p>
                                 </div>
                             </div>
-
                             <div>
                                 <label className="block text-[13px] font-medium text-[#0D1025]">
                                     Short description
@@ -121,10 +247,9 @@ export default function UpdateProductPage() {
                                     type="text"
                                     value={shortDesc}
                                     onChange={(e) => setShortDesc(e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
                                 />
                             </div>
-
                             <div>
                                 <label className="block text-[13px] font-medium text-[#0D1025]">
                                     Full description
@@ -133,7 +258,7 @@ export default function UpdateProductPage() {
                                     rows={4}
                                     value={fullDesc}
                                     onChange={(e) => setFullDesc(e.target.value)}
-                                    className="mt-1.5 w-full rounded-none border border-[#CBD5E1] bg-white p-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                                    className="mt-1.5 w-full rounded-none border border-[#CBD5E1] bg-white p-3 text-[13.5px] text-[#0D1025]"
                                 />
                             </div>
                         </div>
@@ -147,42 +272,48 @@ export default function UpdateProductPage() {
                                     Thumbnail image
                                 </p>
                                 <div className="mt-1.5 border border-[#E2E8F0] p-3">
-                                    <div className="h-28 w-full bg-[#F1F5F9]" />
-                                    <button
-                                        type="button"
-                                        className={cn(
-                                            buttonVariants({ variant: "outline", size: "sm" }),
-                                            "mt-3 h-8 w-full rounded-none border-[#0D1025] bg-white text-[12px] font-medium text-[#0D1025]"
+                                    <div className="h-28 w-full overflow-hidden bg-[#F1F5F9]">
+                                        {thumbnailUrl && (
+                                            // eslint-disable-next-line @next/next/no-img-element
+                                            <img
+                                                src={thumbnailUrl}
+                                                alt={name}
+                                                className="h-full w-full object-cover"
+                                            />
                                         )}
-                                    >
+                                    </div>
+                                    <label className="mt-3 block cursor-pointer border border-[#0D1025] py-1.5 text-center text-[12px] font-medium text-[#0D1025]">
                                         Replace image
-                                    </button>
+                                        <input
+                                            type="file"
+                                            accept="image/png,image/jpeg"
+                                            onChange={handleReplaceThumb}
+                                            className="hidden"
+                                        />
+                                    </label>
                                 </div>
                             </div>
 
                             <div>
                                 <p className="text-[13px] font-medium text-[#0D1025]">
-                                    Preview images
+                                    Preview images ({previewImages.length})
                                 </p>
-                                <div className="mt-1.5 flex h-40 flex-col items-center justify-center border border-dashed border-[#DC2626] bg-[#FEF2F2]/40 px-4 text-center">
+                                <label className="mt-1.5 flex h-40 cursor-pointer flex-col items-center justify-center border border-dashed border-[#94A3B8] bg-[#F8FAFC] px-4 text-center">
                                     <Upload className="size-5 text-[#1E3CFF]" />
                                     <p className="mt-2 text-[11.5px] text-[#475569]">
                                         2 to 6 images, PNG or JPG
                                     </p>
-                                    <button
-                                        type="button"
-                                        className={cn(
-                                            buttonVariants({ variant: "outline", size: "sm" }),
-                                            "mt-3 h-8 rounded-none border-[#0D1025] bg-white px-4 text-[12px] font-medium text-[#0D1025]"
-                                        )}
-                                    >
+                                    <span className="mt-3 border border-[#0D1025] bg-white px-4 py-1.5 text-[12px] font-medium text-[#0D1025]">
                                         Choose images
-                                    </button>
-                                </div>
-                                <p className="mt-1.5 flex items-center gap-1 text-[11.5px] text-[#B91C1C]">
-                                    <X className="size-3.5" />
-                                    Add at least 2 preview images.
-                                </p>
+                                    </span>
+                                    <input
+                                        type="file"
+                                        multiple
+                                        accept="image/png,image/jpeg"
+                                        onChange={handleReplacePreviews}
+                                        className="hidden"
+                                    />
+                                </label>
                             </div>
                         </div>
                     </section>
@@ -198,23 +329,22 @@ export default function UpdateProductPage() {
                                     type="number"
                                     value={regularPrice}
                                     onChange={(e) => setRegularPrice(e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
                                 />
                             </div>
                             <div>
                                 <label className="block text-[13px] font-medium text-[#0D1025]">
-                                    Discount price (৳) <span className="font-normal text-[#64748B]">(optional)</span>
+                                    Discount price (৳)
                                 </label>
                                 <input
                                     type="number"
                                     value={discountPrice}
                                     onChange={(e) => setDiscountPrice(e.target.value)}
                                     placeholder="None"
-                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
                                 />
                             </div>
                         </div>
-
                         <div className="mt-4 space-y-2 bg-[#EEF2FF] px-4 py-3 text-[13px]">
                             <div className="flex items-center justify-between text-[#475569]">
                                 <span>Commission, 10%</span>
@@ -231,62 +361,30 @@ export default function UpdateProductPage() {
                 <div className="space-y-6 lg:col-span-5">
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <h2 className="text-[16px] font-semibold text-[#0D1025]">Product file</h2>
-
                         <div className="mt-4 flex items-center justify-between border border-[#E2E8F0] p-3">
-                            <div>
-                                <p className="text-[13px] font-semibold text-[#0D1025]">
-                                    storefront-icons.zip
+                            <div className="min-w-0">
+                                <p className="truncate text-[13px] font-semibold text-[#0D1025]">
+                                    {storageKey || "No file"}
                                 </p>
-                                <p className="text-[11.5px] text-[#64748B]">Uploaded 19 Dec 2026</p>
+                                <p className="text-[11.5px] text-[#64748B]">
+                                    {fileType} · {fileSize}
+                                </p>
                             </div>
-                            <button
-                                type="button"
-                                className={cn(
-                                    buttonVariants({ variant: "outline", size: "sm" }),
-                                    "h-8 rounded-none border-[#0D1025] bg-white px-3 text-[12px] font-medium text-[#0D1025]"
-                                )}
-                            >
+                            <label className="cursor-pointer border border-[#0D1025] bg-white px-3 py-1.5 text-[12px] font-medium text-[#0D1025]">
                                 Replace file
-                            </button>
-                        </div>
-
-                        <div className="mt-4 space-y-4">
-                            <div>
-                                <label className="block text-[13px] font-medium text-[#0D1025]">
-                                    File type
-                                </label>
-                                <select
-                                    value={fileType}
-                                    onChange={(e) => setFileType(e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
-                                >
-                                    <option value="ZIP">ZIP</option>
-                                    <option value="FIG">FIG</option>
-                                    <option value="SVG">SVG</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-[13px] font-medium text-[#0D1025]">
-                                    File size
-                                </label>
-                                <input
-                                    type="text"
-                                    value={fileSize}
-                                    onChange={(e) => setFileSize(e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
-                                />
-                            </div>
+                                <input type="file" onChange={handleReplaceFile} className="hidden" />
+                            </label>
                         </div>
                     </section>
 
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <p className="text-[12.5px] leading-[1.55] text-[#475569]">
-                            Saving sends this product back to Pending. It goes on sale after an admin approves it.
+                            Saving a rejected product or changing price, files, or images sends this product back to Pending for review.
                         </p>
                         <div className="mt-4 space-y-2.5">
                             <button
                                 type="submit"
+                                disabled={saving}
                                 className={cn(
                                     buttonVariants({ size: "default" }),
                                     "h-10 w-full rounded-none bg-[#1E3CFF] text-[13.5px] font-medium text-white hover:bg-[#1630D9]"
@@ -296,7 +394,7 @@ export default function UpdateProductPage() {
                                         "polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px))",
                                 }}
                             >
-                                Save and send for review
+                                {saving ? "Saving..." : "Save and send for review"}
                             </button>
                             <Link
                                 href="/seller/products"
@@ -314,4 +412,3 @@ export default function UpdateProductPage() {
         </div>
     );
 }
-

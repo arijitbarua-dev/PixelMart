@@ -1,31 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Archive, Check, Clock, X } from "lucide-react";
-
-type ProductStatus = "Pending" | "Approved" | "Rejected" | "Archived";
-
-interface AdminProduct {
-    id: string;
-    name: string;
-    rejectionReason?: string;
-    seller: string;
-    category: string;
-    price: string;
-    status: ProductStatus;
-    submitted: string;
-    bg: string;
-}
-
-const initialProducts: AdminProduct[] = [
-    { id: "booking-app-ui-kit", name: "Booking app UI kit", seller: "Nodi Studio", category: "UI kits", price: "৳2,200", status: "Pending", submitted: "27 Dec 2026", bg: "#FBCFE8" },
-    { id: "class-routine-slides", name: "Class routine slides", seller: "Deckhouse", category: "Presentations", price: "৳350", status: "Pending", submitted: "27 Dec 2026", bg: "#FACC35" },
-    { id: "dokan-storefront", name: "Dokan storefront template", seller: "Nodi Studio", category: "Website templates", price: "৳1,900", status: "Approved", submitted: "8 Mar 2026", bg: "#DCE5FF" },
-    { id: "pulse-dashboard", name: "Pulse dashboard UI kit", seller: "Kite Works", category: "UI kits", price: "৳3,200", status: "Approved", submitted: "19 May 2026", bg: "#0D1326" },
-    { id: "storefront-icon-pack", name: "Storefront icon pack", rejectionReason: "Preview images are missing.", seller: "Nodi Studio", category: "Graphics", price: "৳600", status: "Rejected", submitted: "19 Dec 2026", bg: "#F1F5F9" },
-    { id: "shop-launch-posts", name: "Shop launch posts", seller: "Nodi Studio", category: "Graphics", price: "৳500", status: "Archived", submitted: "5 Jan 2026", bg: "#FF6347" },
-];
+import {
+    deleteAdminProductAction,
+    getAdminProductsAction,
+    updateAdminProductStatusAction,
+    type AdminProductItem,
+} from "@/lib/actions/admin.actions";
 
 const rejectionReasons = [
     "Preview images are missing or unclear",
@@ -35,37 +18,67 @@ const rejectionReasons = [
 ];
 
 export default function AdminProductsPage() {
-    const [products, setProducts] = useState<AdminProduct[]>(initialProducts);
+    const [products, setProducts] = useState<AdminProductItem[]>([]);
+    const [total, setTotal] = useState(0);
+    const [page, setPage] = useState(1);
     const [search, setSearch] = useState("");
     const [statusFilter, setStatusFilter] = useState("All");
     const [categoryFilter, setCategoryFilter] = useState("All");
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
 
-    const [rejectTarget, setRejectTarget] = useState<AdminProduct | null>(null);
+    const [rejectTarget, setRejectTarget] = useState<AdminProductItem | null>(null);
     const [selectedReason, setSelectedReason] = useState(rejectionReasons[0]);
     const [details, setDetails] = useState("");
 
-    const filtered = useMemo(() => {
-        const q = search.trim().toLowerCase();
-        return products.filter((p) => {
-            const matchesSearch =
-                !q || p.name.toLowerCase().includes(q) || p.seller.toLowerCase().includes(q);
-            const matchesStatus = statusFilter === "All" || p.status === statusFilter;
-            const matchesCat = categoryFilter === "All" || p.category === categoryFilter;
-            return matchesSearch && matchesStatus && matchesCat;
-        });
-    }, [products, search, statusFilter, categoryFilter]);
+    const [refreshTick, setRefreshTick] = useState(0);
 
-    const updateStatus = (id: string, status: ProductStatus, reason?: string) => {
-        setProducts((prev) =>
-            prev.map((p) =>
-                p.id === id ? { ...p, status, rejectionReason: reason } : p
-            )
-        );
+    useEffect(() => {
+        let active = true;
+        getAdminProductsAction({
+            search,
+            status: statusFilter,
+            category: categoryFilter,
+            page,
+        })
+            .then((res) => {
+                if (!active) return;
+                setProducts(res.items);
+                setTotal(res.total);
+                setError("");
+            })
+            .catch((err) => {
+                if (active) setError(err instanceof Error ? err.message : "Failed to load products");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [search, statusFilter, categoryFilter, page, refreshTick]);
+
+    const handleStatus = async (
+        id: string,
+        status: "approved" | "rejected" | "archived",
+        reason?: string
+    ) => {
+        await updateAdminProductStatusAction(id, status, reason);
+        setRefreshTick((t) => t + 1);
     };
 
-    const handleConfirmReject = () => {
+    const handleDelete = async (id: string) => {
+        await deleteAdminProductAction(id);
+        setRefreshTick((t) => t + 1);
+    };
+
+    const handleConfirmReject = async () => {
         if (!rejectTarget) return;
-        updateStatus(rejectTarget.id, "Rejected", details.trim() || selectedReason);
+        await handleStatus(
+            rejectTarget._id,
+            "rejected",
+            details.trim() || selectedReason
+        );
         setRejectTarget(null);
         setDetails("");
     };
@@ -76,8 +89,13 @@ export default function AdminProductsPage() {
                 Products
             </h1>
 
+            {error && (
+                <div className="border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#B91C1C]">
+                    {error}
+                </div>
+            )}
+
             <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
-                {/* Filter Bar */}
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
                     <div className="md:col-span-6">
                         <label className="block text-[12.5px] font-medium text-[#0D1025]">
@@ -86,9 +104,12 @@ export default function AdminProductsPage() {
                         <input
                             type="text"
                             value={search}
-                            onChange={(e) => setSearch(e.target.value)}
+                            onChange={(e) => {
+                                setPage(1);
+                                setSearch(e.target.value);
+                            }}
                             placeholder="Product or seller"
-                            className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] placeholder:text-[#94A3B8] focus:border-[#1E3CFF] focus:outline-none"
+                            className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
                         />
                     </div>
                     <div className="md:col-span-3">
@@ -97,14 +118,17 @@ export default function AdminProductsPage() {
                         </label>
                         <select
                             value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}
-                            className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                            onChange={(e) => {
+                                setPage(1);
+                                setStatusFilter(e.target.value);
+                            }}
+                            className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
                         >
                             <option value="All">All</option>
-                            <option value="Pending">Pending</option>
-                            <option value="Approved">Approved</option>
-                            <option value="Rejected">Rejected</option>
-                            <option value="Archived">Archived</option>
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                            <option value="archived">Archived</option>
                         </select>
                     </div>
                     <div className="md:col-span-3">
@@ -113,213 +137,205 @@ export default function AdminProductsPage() {
                         </label>
                         <select
                             value={categoryFilter}
-                            onChange={(e) => setCategoryFilter(e.target.value)}
-                            className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025] focus:border-[#1E3CFF] focus:outline-none"
+                            onChange={(e) => {
+                                setPage(1);
+                                setCategoryFilter(e.target.value);
+                            }}
+                            className="mt-1.5 h-10 w-full rounded-none border border-[#CBD5E1] bg-white px-3 text-[13.5px] text-[#0D1025]"
                         >
                             <option value="All">All categories</option>
                             <option value="Website templates">Website templates</option>
                             <option value="UI kits">UI kits</option>
-                            <option value="Presentations">Presentations</option>
+                            <option value="Source code">Source code</option>
                             <option value="Graphics">Graphics</option>
+                            <option value="Illustrations">Illustrations</option>
+                            <option value="E-books">E-books</option>
+                            <option value="Presentations">Presentations</option>
                         </select>
                     </div>
                 </div>
 
-                {/* Table */}
                 <div className="mt-5 overflow-x-auto">
-                    <table className="w-full min-w-[780px] text-left text-[13px]">
-                        <thead>
-                            <tr className="bg-[#F8FAFC] text-[12px] font-medium text-[#64748B]">
-                                <th className="px-4 py-3">Product name</th>
-                                <th className="px-4 py-3">Seller</th>
-                                <th className="px-4 py-3">Category</th>
-                                <th className="px-4 py-3">Price</th>
-                                <th className="px-4 py-3">Status</th>
-                                <th className="px-4 py-3">Submitted</th>
-                                <th className="px-4 py-3">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#E2E8F0]">
-                            {filtered.map((item) => (
-                                <tr key={item.id} className="hover:bg-[#F8FAFC]">
-                                    <td className="px-4 py-3.5">
-                                        <div className="flex items-start gap-3">
-                                            <div
-                                                className="mt-0.5 h-10 w-14 shrink-0 border border-[#E2E8F0]"
-                                                style={{ backgroundColor: item.bg }}
-                                            />
-                                            <div>
-                                                <p className="font-semibold text-[#0D1025]">
-                                                    {item.name}
-                                                </p>
-                                                {item.rejectionReason && (
-                                                    <p className="mt-0.5 text-[11.5px] text-[#B91C1C]">
-                                                        {item.rejectionReason}
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td className="px-4 py-3.5 text-[#1E293B]">{item.seller}</td>
-                                    <td className="px-4 py-3.5 text-[#475569]">{item.category}</td>
-                                    <td className="px-4 py-3.5 font-medium text-[#0D1025]">
-                                        {item.price}
-                                    </td>
-                                    <td className="px-4 py-3.5">
-                                        {item.status === "Pending" && (
-                                            <span className="inline-flex items-center gap-1 bg-[#FEF3C7] px-2.5 py-1 text-[11.5px] font-semibold text-[#92400E]">
-                                                <Clock className="size-3" />
-                                                Pending
-                                            </span>
-                                        )}
-                                        {item.status === "Approved" && (
-                                            <span className="inline-flex items-center gap-1 bg-[#DCFCE7] px-2.5 py-1 text-[11.5px] font-semibold text-[#166534]">
-                                                <Check className="size-3" />
-                                                Approved
-                                            </span>
-                                        )}
-                                        {item.status === "Rejected" && (
-                                            <span className="inline-flex items-center gap-1 bg-[#FEE2E2] px-2.5 py-1 text-[11.5px] font-semibold text-[#B91C1C]">
-                                                <X className="size-3" />
-                                                Rejected
-                                            </span>
-                                        )}
-                                        {item.status === "Archived" && (
-                                            <span className="inline-flex items-center gap-1 bg-[#E2E8F0] px-2.5 py-1 text-[11.5px] font-semibold text-[#334155]">
-                                                <Archive className="size-3" />
-                                                Archived
-                                            </span>
-                                        )}
-                                    </td>
-                                    <td className="px-4 py-3.5 text-[#475569]">{item.submitted}</td>
-                                    <td className="px-4 py-3.5">
-                                        <div className="flex items-center gap-3 text-[12.5px] font-medium">
-                                            <Link
-                                                href={`/admin/products/${item.id}`}
-                                                className="text-[#1E3CFF] underline underline-offset-4"
-                                            >
-                                                View
-                                            </Link>
-                                            {item.status === "Pending" && (
-                                                <>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => updateStatus(item.id, "Approved")}
-                                                        className="cursor-pointer text-[#1E3CFF] underline underline-offset-4"
-                                                    >
-                                                        Approve
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setRejectTarget(item)}
-                                                        className="cursor-pointer text-[#B91C1C] underline underline-offset-4"
-                                                    >
-                                                        Reject
-                                                    </button>
-                                                </>
-                                            )}
-                                            {item.status === "Approved" && (
-                                                <>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => updateStatus(item.id, "Archived")}
-                                                        className="cursor-pointer text-[#1E3CFF] underline underline-offset-4"
-                                                    >
-                                                        Archive
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setProducts((prev) =>
-                                                                prev.filter((p) => p.id !== item.id)
-                                                            )
-                                                        }
-                                                        className="cursor-pointer text-[#B91C1C] underline underline-offset-4"
-                                                    >
-                                                        Delete
-                                                    </button>
-                                                </>
-                                            )}
-                                            {item.status === "Rejected" && (
-                                                <>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => updateStatus(item.id, "Approved")}
-                                                        className="cursor-pointer text-[#1E3CFF] underline underline-offset-4"
-                                                    >
-                                                        Approve
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setProducts((prev) =>
-                                                                prev.filter((p) => p.id !== item.id)
-                                                            )
-                                                        }
-                                                        className="cursor-pointer text-[#B91C1C] underline underline-offset-4"
-                                                    >
-                                                        Delete
-                                                    </button>
-                                                </>
-                                            )}
-                                            {item.status === "Archived" && (
-                                                <>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => updateStatus(item.id, "Approved")}
-                                                        className="cursor-pointer text-[#1E3CFF] underline underline-offset-4"
-                                                    >
-                                                        Restore
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setProducts((prev) =>
-                                                                prev.filter((p) => p.id !== item.id)
-                                                            )
-                                                        }
-                                                        className="cursor-pointer text-[#B91C1C] underline underline-offset-4"
-                                                    >
-                                                        Delete
-                                                    </button>
-                                                </>
-                                            )}
-                                        </div>
-                                    </td>
+                    {loading ? (
+                        <div className="h-40 animate-pulse bg-slate-50" />
+                    ) : products.length === 0 ? (
+                        <p className="py-8 text-[13.5px] text-[#64748B]">No products found.</p>
+                    ) : (
+                        <table className="w-full min-w-[780px] text-left text-[13px]">
+                            <thead>
+                                <tr className="bg-[#F8FAFC] text-[12px] font-medium text-[#64748B]">
+                                    <th className="px-4 py-3">Product name</th>
+                                    <th className="px-4 py-3">Seller</th>
+                                    <th className="px-4 py-3">Category</th>
+                                    <th className="px-4 py-3">Price</th>
+                                    <th className="px-4 py-3">Status</th>
+                                    <th className="px-4 py-3">Submitted</th>
+                                    <th className="px-4 py-3">Actions</th>
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody className="divide-y divide-[#E2E8F0]">
+                                {products.map((item) => {
+                                    const price = item.discountPrice ?? item.regularPrice;
+                                    return (
+                                        <tr key={item._id} className="hover:bg-[#F8FAFC]">
+                                            <td className="px-4 py-3.5">
+                                                <div className="flex items-start gap-3">
+                                                    <div className="mt-0.5 h-10 w-14 shrink-0 overflow-hidden border border-[#E2E8F0] bg-[#F1F5F9]">
+                                                        {item.thumbnailUrl && (
+                                                            // eslint-disable-next-line @next/next/no-img-element
+                                                            <img
+                                                                src={item.thumbnailUrl}
+                                                                alt={item.name}
+                                                                className="h-full w-full object-cover"
+                                                            />
+                                                        )}
+                                                    </div>
+                                                    <div>
+                                                        <p className="font-semibold text-[#0D1025]">
+                                                            {item.name}
+                                                        </p>
+                                                        {item.status === "rejected" && item.rejectionReason && (
+                                                            <p className="mt-0.5 text-[11.5px] text-[#B91C1C]">
+                                                                {item.rejectionReason}
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-3.5 text-[#1E293B]">
+                                                {item.sellerName}
+                                            </td>
+                                            <td className="px-4 py-3.5 text-[#475569]">
+                                                {item.category}
+                                            </td>
+                                            <td className="px-4 py-3.5 font-medium text-[#0D1025]">
+                                                ৳{price.toLocaleString()}
+                                            </td>
+                                            <td className="px-4 py-3.5">
+                                                {item.status === "pending" && (
+                                                    <span className="inline-flex items-center gap-1 bg-[#FEF3C7] px-2.5 py-1 text-[11.5px] font-semibold text-[#92400E]">
+                                                        <Clock className="size-3" />
+                                                        Pending
+                                                    </span>
+                                                )}
+                                                {item.status === "approved" && (
+                                                    <span className="inline-flex items-center gap-1 bg-[#DCFCE7] px-2.5 py-1 text-[11.5px] font-semibold text-[#166534]">
+                                                        <Check className="size-3" />
+                                                        Approved
+                                                    </span>
+                                                )}
+                                                {item.status === "rejected" && (
+                                                    <span className="inline-flex items-center gap-1 bg-[#FEE2E2] px-2.5 py-1 text-[11.5px] font-semibold text-[#B91C1C]">
+                                                        <X className="size-3" />
+                                                        Rejected
+                                                    </span>
+                                                )}
+                                                {item.status === "archived" && (
+                                                    <span className="inline-flex items-center gap-1 bg-[#E2E8F0] px-2.5 py-1 text-[11.5px] font-semibold text-[#334155]">
+                                                        <Archive className="size-3" />
+                                                        Archived
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-3.5 text-[#475569]">
+                                                {new Date(item.createdAt).toLocaleDateString()}
+                                            </td>
+                                            <td className="px-4 py-3.5">
+                                                <div className="flex items-center gap-3 text-[12.5px] font-medium">
+                                                    <Link
+                                                        href={`/admin/products/${item._id}`}
+                                                        className="text-[#1E3CFF] underline underline-offset-4"
+                                                    >
+                                                        View
+                                                    </Link>
+                                                    {item.status === "pending" && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleStatus(item._id, "approved")}
+                                                                className="cursor-pointer text-[#1E3CFF] underline underline-offset-4"
+                                                            >
+                                                                Approve
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setRejectTarget(item)}
+                                                                className="cursor-pointer text-[#B91C1C] underline underline-offset-4"
+                                                            >
+                                                                Reject
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                    {item.status === "approved" && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleStatus(item._id, "archived")}
+                                                                className="cursor-pointer text-[#1E3CFF] underline underline-offset-4"
+                                                            >
+                                                                Archive
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDelete(item._id)}
+                                                                className="cursor-pointer text-[#B91C1C] underline underline-offset-4"
+                                                            >
+                                                                Delete
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                    {(item.status === "rejected" || item.status === "archived") && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleStatus(item._id, "approved")}
+                                                                className="cursor-pointer text-[#1E3CFF] underline underline-offset-4"
+                                                            >
+                                                                {item.status === "archived" ? "Restore" : "Approve"}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDelete(item._id)}
+                                                                className="cursor-pointer text-[#B91C1C] underline underline-offset-4"
+                                                            >
+                                                                Delete
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    )}
                 </div>
 
-                {/* Pagination */}
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#E2E8F0] pt-4 text-[12.5px] text-[#64748B]">
-                    <span>Showing 1 to {filtered.length} of 612 products</span>
-                    <div className="flex items-center gap-1.5">
-                        <button type="button" className="border border-[#E2E8F0] px-3 py-1.5 text-[#94A3B8]">
+                <div className="mt-5 flex items-center justify-between border-t border-[#E2E8F0] pt-4 text-[12.5px] text-[#64748B]">
+                    <span>
+                        Showing {products.length} of {total} products
+                    </span>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            disabled={page <= 1}
+                            onClick={() => setPage((p) => Math.max(1, p - 1))}
+                            className="border border-[#E2E8F0] px-3 py-1.5 text-[#0D1025] disabled:opacity-40"
+                        >
                             Previous
                         </button>
-                        <button type="button" className="bg-[#0D1025] px-3 py-1.5 font-semibold text-white">
-                            1
-                        </button>
-                        <button type="button" className="border border-[#E2E8F0] px-3 py-1.5 text-[#0D1025]">
-                            2
-                        </button>
-                        <button type="button" className="border border-[#E2E8F0] px-3 py-1.5 text-[#0D1025]">
-                            3
-                        </button>
-                        <span className="px-1.5">...</span>
-                        <button type="button" className="border border-[#E2E8F0] px-3 py-1.5 text-[#0D1025]">
-                            102
-                        </button>
-                        <button type="button" className="border border-[#E2E8F0] px-3 py-1.5 text-[#0D1025]">
+                        <button
+                            type="button"
+                            onClick={() => setPage((p) => p + 1)}
+                            className="border border-[#E2E8F0] px-3 py-1.5 text-[#0D1025]"
+                        >
                             Next
                         </button>
                     </div>
                 </div>
             </section>
 
-            {/* Reject Product Modal */}
             {rejectTarget && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
                     <div
@@ -330,7 +346,7 @@ export default function AdminProductsPage() {
                             Reject {rejectTarget.name}?
                         </h2>
                         <p className="mt-1.5 text-[13px] text-[#475569]">
-                            {rejectTarget.seller} will see this reason next to the product and can send it again.
+                            {rejectTarget.sellerName} will see this reason next to the product and can send it again.
                         </p>
 
                         <div className="mt-5">
@@ -365,7 +381,7 @@ export default function AdminProductsPage() {
                                 value={details}
                                 onChange={(e) => setDetails(e.target.value)}
                                 placeholder="Tell the seller exactly what to fix"
-                                className="mt-1.5 w-full rounded-none border border-[#CBD5E1] bg-white p-3 text-[13px] text-[#0D1025] placeholder:text-[#94A3B8] focus:border-[#1E3CFF] focus:outline-none"
+                                className="mt-1.5 w-full rounded-none border border-[#CBD5E1] bg-white p-3 text-[13px] text-[#0D1025]"
                             />
                         </div>
 
@@ -391,4 +407,3 @@ export default function AdminProductsPage() {
         </div>
     );
 }
-

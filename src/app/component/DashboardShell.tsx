@@ -94,7 +94,7 @@ export default function DashboardShell({
 
     const config = navByRole[role];
     const user = session?.user;
-    const displayName = user?.name || (role === "admin" ? "Farhan Admin" : role === "seller" ? "Nodi Studio" : "Sadia Karim");
+    const displayName = user?.name || user?.email || "";
     const displayRole = ((user as { role?: string } | undefined)?.role || config.roleLabel);
     const formattedRole = displayRole.charAt(0).toUpperCase() + displayRole.slice(1);
     const initials = displayName

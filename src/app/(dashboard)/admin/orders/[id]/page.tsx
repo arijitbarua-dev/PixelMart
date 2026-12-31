@@ -1,46 +1,60 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check } from "lucide-react";
+import { useParams } from "next/navigation";
+import { Check, Clock } from "lucide-react";
 import { cn } from "cn";
+import {
+    getAdminOrderDetailAction,
+    type AdminOrderItem,
+} from "@/lib/actions/admin.actions";
 import { buttonVariants } from "@/components/ui/button";
 
-const purchasedItems = [
-    {
-        title: "Dokan storefront template",
-        meta: "Nodi Studio, ZIP, 48 MB",
-        price: "৳1,900",
-        commission: "৳190",
-        sellerEarns: "৳1,710",
-        bg: "#DCE5FF",
-    },
-    {
-        title: "Express auth starter",
-        meta: "Stackbari, ZIP, 6 MB",
-        price: "৳1,200",
-        commission: "৳120",
-        sellerEarns: "৳1,080",
-        bg: "#B8EBD0",
-    },
-];
-
-const activityLog = [
-    { label: "Order placed", time: "28 Dec 2026, 4:12 PM" },
-    { label: "Sent to SSLCommerz", time: "28 Dec 2026, 4:12 PM" },
-    { label: "Payment confirmed by our server", time: "28 Dec 2026, 4:13 PM" },
-    { label: "Downloads opened for the buyer", time: "28 Dec 2026, 4:13 PM" },
-];
-
 export default function AdminOrderDetailPage() {
+    const { id } = useParams<{ id: string }>();
+    const [order, setOrder] = useState<AdminOrderItem | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+
+    useEffect(() => {
+        if (!id) return;
+        getAdminOrderDetailAction(id)
+            .then(setOrder)
+            .catch((err) => setError(err.message))
+            .finally(() => setLoading(false));
+    }, [id]);
+
+    if (loading) {
+        return <div className="mx-auto max-w-6xl py-10 text-[14px] text-[#64748B]">Loading order...</div>;
+    }
+
+    if (!order) {
+        return <div className="mx-auto max-w-6xl py-10 text-[14px] text-[#B91C1C]">{error || "Order not found."}</div>;
+    }
+
+    const items = order.items || [];
+    const subtotal = order.subtotal ?? items.reduce((s, i) => s + i.price * (i.quantity || 1), 0);
+    const discount = order.discount ?? Math.max(0, subtotal - order.totalAmount);
+
     return (
         <div className="mx-auto max-w-6xl space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                     <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0D1025]">
-                        Order PM-10482
+                        Order {order.orderCode || order._id}
                     </h1>
-                    <span className="inline-flex items-center gap-1 bg-[#DCFCE7] px-2.5 py-1 text-[11.5px] font-semibold text-[#166534]">
-                        <Check className="size-3" />
-                        Completed
-                    </span>
+                    {order.paymentStatus === "paid" ? (
+                        <span className="inline-flex items-center gap-1 bg-[#DCFCE7] px-2.5 py-1 text-[11.5px] font-semibold text-[#166534]">
+                            <Check className="size-3" />
+                            Completed
+                        </span>
+                    ) : (
+                        <span className="inline-flex items-center gap-1 bg-[#FEF3C7] px-2.5 py-1 text-[11.5px] font-semibold text-[#92400E]">
+                            <Clock className="size-3" />
+                            {order.status}
+                        </span>
+                    )}
                 </div>
 
                 <Link
@@ -52,9 +66,7 @@ export default function AdminOrderDetailPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                {/* Left Column */}
                 <div className="space-y-6 lg:col-span-7">
-                    {/* Purchased Products */}
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <h2 className="text-[16px] font-semibold text-[#0D1025]">
                             Purchased products
@@ -71,35 +83,33 @@ export default function AdminOrderDetailPage() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#E2E8F0]">
-                                    {purchasedItems.map((item) => (
-                                        <tr key={item.title}>
-                                            <td className="px-3.5 py-3.5">
-                                                <div className="flex items-center gap-3">
-                                                    <div
-                                                        className="h-9 w-12 shrink-0 border border-[#E2E8F0]"
-                                                        style={{ backgroundColor: item.bg }}
-                                                    />
-                                                    <div>
-                                                        <p className="font-semibold text-[#0D1025]">
-                                                            {item.title}
-                                                        </p>
-                                                        <p className="text-[11.5px] text-[#64748B]">
-                                                            {item.meta}
-                                                        </p>
-                                                    </div>
-                                                </div>
-                                            </td>
-                                            <td className="px-3.5 py-3.5 text-right text-[#1E293B]">
-                                                {item.price}
-                                            </td>
-                                            <td className="px-3.5 py-3.5 text-right text-[#475569]">
-                                                {item.commission}
-                                            </td>
-                                            <td className="px-3.5 py-3.5 text-right font-semibold text-[#0D1025]">
-                                                {item.sellerEarns}
-                                            </td>
-                                        </tr>
-                                    ))}
+                                    {items.map((item, idx) => {
+                                        const line = item.price * (item.quantity || 1);
+                                        const comm = Math.round(line * 0.1);
+                                        return (
+                                            <tr key={`${item.productId}-${idx}`}>
+                                                <td className="px-3.5 py-3.5">
+                                                    <p className="font-semibold text-[#0D1025]">
+                                                        {item.title}
+                                                    </p>
+                                                    <p className="text-[11.5px] text-[#64748B]">
+                                                        {[item.sellerName, item.fileType, item.fileSize]
+                                                            .filter(Boolean)
+                                                            .join(", ")}
+                                                    </p>
+                                                </td>
+                                                <td className="px-3.5 py-3.5 text-right text-[#1E293B]">
+                                                    ৳{line.toLocaleString()}
+                                                </td>
+                                                <td className="px-3.5 py-3.5 text-right text-[#475569]">
+                                                    ৳{comm.toLocaleString()}
+                                                </td>
+                                                <td className="px-3.5 py-3.5 text-right font-semibold text-[#0D1025]">
+                                                    ৳{(line - comm).toLocaleString()}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
                                 </tbody>
                             </table>
                         </div>
@@ -107,66 +117,42 @@ export default function AdminOrderDetailPage() {
                         <div className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-4 text-[13px]">
                             <div className="flex items-center justify-between text-[#475569]">
                                 <span>Subtotal</span>
-                                <span className="font-medium text-[#0D1025]">৳3,900</span>
+                                <span className="font-medium text-[#0D1025]">
+                                    ৳{subtotal.toLocaleString()}
+                                </span>
                             </div>
-                            <div className="flex items-center justify-between text-[#475569]">
-                                <span>Applicable discount</span>
-                                <span className="font-medium text-[#0D1025]">-৳800</span>
-                            </div>
+                            {discount > 0 && (
+                                <div className="flex items-center justify-between text-[#475569]">
+                                    <span>Applicable discount</span>
+                                    <span className="font-medium text-[#0D1025]">
+                                        -৳{discount.toLocaleString()}
+                                    </span>
+                                </div>
+                            )}
                             <div className="flex items-center justify-between border-t border-[#0D1025] pt-3">
                                 <span className="font-semibold text-[#0D1025]">Final amount</span>
                                 <span className="text-[20px] font-bold text-[#0D1025]">
-                                    ৳3,100
+                                    ৳{order.totalAmount.toLocaleString()}
                                 </span>
                             </div>
                         </div>
                     </section>
-
-                    {/* Order Activity */}
-                    <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
-                        <h2 className="text-[16px] font-semibold text-[#0D1025]">
-                            Order activity
-                        </h2>
-
-                        <ul className="mt-4 divide-y divide-[#E2E8F0]">
-                            {activityLog.map((step) => (
-                                <li
-                                    key={step.label}
-                                    className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0 text-[13px]"
-                                >
-                                    <span className="flex items-center gap-3 font-medium text-[#0D1025]">
-                                        <span className="size-2 shrink-0 bg-[#1E3CFF]" />
-                                        {step.label}
-                                    </span>
-                                    <span className="text-[12px] text-[#64748B]">
-                                        {step.time}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    </section>
                 </div>
 
-                {/* Right Column */}
                 <div className="space-y-6 lg:col-span-5">
-                    {/* Buyer */}
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <h2 className="text-[16px] font-semibold text-[#0D1025]">Buyer</h2>
-
-                        <div className="mt-4 flex items-center gap-3">
-                            <div className="flex size-10 shrink-0 items-center justify-center bg-[#C7D2FE] text-[12px] font-bold text-[#0D1025]">
-                                SK
-                            </div>
-                            <div>
-                                <p className="text-[13.5px] font-semibold text-[#0D1025]">
-                                    Sadia Karim
-                                </p>
-                                <p className="text-[12px] text-[#64748B]">sadia@example.com</p>
-                            </div>
+                        <div className="mt-4">
+                            <p className="text-[13.5px] font-semibold text-[#0D1025]">
+                                {order.buyerName || "Buyer"}
+                            </p>
+                            <p className="text-[12px] text-[#64748B]">
+                                {order.buyerEmail || "—"}
+                            </p>
                         </div>
 
                         <Link
-                            href="/admin/users/sadia-karim"
+                            href={`/admin/users/${order.buyerId}`}
                             className={cn(
                                 buttonVariants({ variant: "outline" }),
                                 "mt-4 h-10 w-full rounded-none border-[#0D1025] bg-white text-[13px] font-medium text-[#0D1025]"
@@ -176,36 +162,32 @@ export default function AdminOrderDetailPage() {
                         </Link>
                     </section>
 
-                    {/* Payment */}
                     <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
                         <h2 className="text-[16px] font-semibold text-[#0D1025]">Payment</h2>
 
                         <dl className="mt-4 space-y-3 text-[13px]">
                             <div className="flex items-center justify-between">
                                 <dt className="text-[#64748B]">Payment status</dt>
-                                <dd>
-                                    <span className="inline-flex items-center gap-1 bg-[#DCFCE7] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#166534]">
-                                        <Check className="size-3" />
-                                        Paid
-                                    </span>
+                                <dd className="font-semibold capitalize text-[#0D1025]">
+                                    {order.paymentStatus}
                                 </dd>
                             </div>
                             <div className="flex items-center justify-between">
                                 <dt className="text-[#64748B]">Transaction ID</dt>
-                                <dd className="font-semibold text-[#0D1025]">TXN-8F3A21C7</dd>
+                                <dd className="font-semibold text-[#0D1025]">
+                                    {order.transactionId || "—"}
+                                </dd>
                             </div>
                             <div className="flex items-center justify-between">
                                 <dt className="text-[#64748B]">Gateway</dt>
-                                <dd className="font-semibold text-[#0D1025]">SSLCommerz</dd>
-                            </div>
-                            <div className="flex items-center justify-between">
-                                <dt className="text-[#64748B]">Amount confirmed</dt>
-                                <dd className="font-semibold text-[#0D1025]">৳3,100</dd>
-                            </div>
-                            <div className="flex items-center justify-between">
-                                <dt className="text-[#64748B]">Validation date</dt>
                                 <dd className="font-semibold text-[#0D1025]">
-                                    28 Dec 2026, 4:13 PM
+                                    {order.gateway || "—"}
+                                </dd>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <dt className="text-[#64748B]">Amount</dt>
+                                <dd className="font-semibold text-[#0D1025]">
+                                    ৳{order.totalAmount.toLocaleString()}
                                 </dd>
                             </div>
                         </dl>
@@ -229,4 +211,3 @@ export default function AdminOrderDetailPage() {
         </div>
     );
 }
-
