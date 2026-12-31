@@ -16,7 +16,7 @@ export default async function AdminLayout({
         redirect("/login");
     }
 
-    const role = (session.user as { role?: string }).role || "buyer";
+    const role = ((session.user as { role?: string }).role || "buyer").toLowerCase();
     if (role !== "admin") {
         redirect(role === "seller" ? "/seller/overview" : "/buyer/overview");
     }

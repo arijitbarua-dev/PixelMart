@@ -1,39 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
-import { Check, Star } from "lucide-react";
+import { Check } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
-
-const approvedProducts = [
-    {
-        id: "dokan-storefront",
-        category: "Website templates",
-        title: "Dokan storefront template",
-        price: "৳1,900",
-        oldPrice: "৳2,400",
-        rating: "4.8",
-        bg: "#DCE5FF",
-    },
-    {
-        id: "freelance-handbook",
-        category: "E-books",
-        title: "Freelance pricing handbook",
-        price: "৳450",
-        rating: "4.8",
-        bg: "#FAD2C4",
-    },
-    {
-        id: "folio-portfolio",
-        category: "Website templates",
-        title: "Folio portfolio template",
-        price: "৳1,800",
-        rating: "4.5",
-        bg: "#C7BDFF",
-    },
-];
 
 export default function SellerProfile() {
     const { data: session } = useSession();
@@ -83,19 +54,10 @@ export default function SellerProfile() {
     return (
         <div className="mx-auto max-w-6xl space-y-6">
             {/* Header Row */}
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
                 <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0D1025]">
                     Profile
                 </h1>
-                <Link
-                    href="/creators/nodi-studio"
-                    className={cn(
-                        buttonVariants({ variant: "outline" }),
-                        "h-10 rounded-none border-[#0D1025] bg-white px-5 text-[13.5px] font-medium text-[#0D1025] hover:bg-[#0D1025] hover:text-white"
-                    )}
-                >
-                    View public profile
-                </Link>
             </div>
 
             {saved && (
@@ -301,71 +263,6 @@ export default function SellerProfile() {
                     </p>
                 </section>
             </div>
-
-            {/* Your Approved Products */}
-            <section className="border border-[#E2E8F0] bg-white p-5 sm:p-6">
-                <div className="flex items-center justify-between gap-4">
-                    <h2 className="text-[17px] font-semibold text-[#0D1025]">
-                        Your approved products
-                    </h2>
-                    <Link
-                        href="/seller/products"
-                        className="text-[13px] font-medium text-[#0D1025] underline underline-offset-4 hover:text-[#1E3CFF]"
-                    >
-                        See all
-                    </Link>
-                </div>
-
-                <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                    {approvedProducts.map((product) => (
-                        <article
-                            key={product.id}
-                            className="flex flex-col border border-[#E2E8F0] bg-white"
-                        >
-                            <div
-                                className="aspect-[16/10] w-full"
-                                style={{ backgroundColor: product.bg }}
-                            />
-                            <div className="flex flex-1 flex-col p-4">
-                                <div className="flex items-center justify-between text-[12px] text-[#64748B]">
-                                    <span>{product.category}</span>
-                                    <span className="inline-flex items-center gap-1 font-semibold text-[#0D1025]">
-                                        <Star className="size-3.5 fill-[#1E3CFF] text-[#1E3CFF]" />
-                                        {product.rating}
-                                    </span>
-                                </div>
-                                <h3 className="mt-1.5 text-[15px] font-semibold text-[#0D1025]">
-                                    {product.title}
-                                </h3>
-                                <p className="mt-1 text-[12px] text-[#64748B]">
-                                    By {storeName}
-                                </p>
-                                <div className="mt-4 flex items-center justify-between pt-1">
-                                    <div className="flex items-baseline gap-2">
-                                        <span className="text-[15px] font-bold text-[#0D1025]">
-                                            {product.price}
-                                        </span>
-                                        {product.oldPrice && (
-                                            <span className="text-[12px] text-[#94A3B8] line-through">
-                                                {product.oldPrice}
-                                            </span>
-                                        )}
-                                    </div>
-                                    <Link
-                                        href={`/products/${product.id}`}
-                                        className={cn(
-                                            buttonVariants({ variant: "outline", size: "sm" }),
-                                            "h-8 rounded-none border-[#0D1025] px-3 text-[12px] font-medium text-[#0D1025]"
-                                        )}
-                                    >
-                                        View Details
-                                    </Link>
-                                </div>
-                            </div>
-                        </article>
-                    ))}
-                </div>
-            </section>
         </div>
     );
 }

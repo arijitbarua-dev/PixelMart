@@ -77,7 +77,6 @@ const navByRole: Record<DashboardRole, { title: string; roleLabel: string; items
             { label: "Products", href: "/admin/products", icon: Package },
             { label: "Orders", href: "/admin/orders", icon: ShoppingBag },
             { label: "Payments", href: "/admin/payments", icon: CreditCard },
-            { label: "Reviews", href: "/admin/reviews", icon: MessageSquare },
         ],
     },
 };

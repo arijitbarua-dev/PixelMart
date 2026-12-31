@@ -10,8 +10,9 @@ import { cn } from "cn";
 import { Button, buttonVariants } from "@/components/ui/button";
 
 function getDashboardPath(role?: string | null) {
-    if (role === "admin") return "/admin/overview";
-    if (role === "seller") return "/seller/overview";
+    const normalized = role?.toLowerCase();
+    if (normalized === "admin") return "/admin/overview";
+    if (normalized === "seller") return "/seller/overview";
     return "/buyer/overview";
 }
 
