@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Menu, ShoppingCart } from "lucide-react";
 import { cn } from "cn";
 import { signOut, useSession } from "@/lib/auth-client";
+import { useCart } from "@/app/component/CartContext";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
     Sheet,
@@ -50,6 +51,7 @@ export default function Navbar() {
     const pathname = usePathname();
     const router = useRouter();
     const { data: session, isPending } = useSession();
+    const { count: cartCount } = useCart();
     const [open, setOpen] = useState(false);
 
     const user = session?.user;
@@ -123,7 +125,7 @@ export default function Navbar() {
                             >
                                 <ShoppingCart className="size-5 fill-[#0D1025]" />
                                 <span className="flex size-6 items-center justify-center bg-[#1E3CFF] text-[12px] font-semibold text-white">
-                                    0
+                                    {cartCount}
                                 </span>
                             </Link>
 

@@ -9,6 +9,7 @@ import {
     getBuyerPurchaseByIdAction,
     type BuyerOrderItem,
 } from "@/lib/actions/buyer.actions";
+import { triggerPrivateDownloadAction } from "@/lib/actions/payment.actions";
 import { buttonVariants } from "@/components/ui/button";
 
 export default function BuyerOrderDetailsPage() {
@@ -104,6 +105,7 @@ export default function BuyerOrderDetailsPage() {
                                     {order.paymentStatus === "paid" && (
                                         <button
                                             type="button"
+                                            onClick={() => triggerPrivateDownloadAction(item.productId)}
                                             className="h-9 cursor-pointer bg-[#0D1025] px-4 text-[12.5px] font-medium text-white hover:bg-[#1C2143]"
                                         >
                                             Download

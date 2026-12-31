@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Upload, X } from "lucide-react";
+import { Check, Upload, X } from "lucide-react";
 import { cn } from "cn";
 import {
     createSellerProductAction,
@@ -102,20 +102,27 @@ export default function AddProduct() {
 
     const handlePreviewsUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files || []);
-        if (files.length < 2 || files.length > 6) {
-            setError("Please select between 2 and 6 preview images.");
+        if (files.length === 0) return;
+
+        if (previewImages.length + files.length > 6) {
+            setError("You can upload up to 6 preview images.");
             return;
         }
         setError("");
         setUploadingPreviews(true);
         try {
             const urls = await Promise.all(files.map(uploadImageToImgBB));
-            setPreviewImages(urls);
+            setPreviewImages((prev) => [...prev, ...urls].slice(0, 6));
         } catch (err) {
             setError(err instanceof Error ? err.message : "Failed to upload preview images");
         } finally {
             setUploadingPreviews(false);
+            if (previewInputRef.current) previewInputRef.current.value = "";
         }
+    };
+
+    const removePreviewImage = (index: number) => {
+        setPreviewImages((prev) => prev.filter((_, i) => i !== index));
     };
 
     const handleProductFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -154,6 +161,18 @@ export default function AddProduct() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (isDiscountInvalid) return;
+        if (!thumbnailUrl) {
+            setError("Please upload a thumbnail image.");
+            return;
+        }
+        if (previewImages.length < 2) {
+            setError("Please upload at least 2 preview images.");
+            return;
+        }
+        if (!storageKey) {
+            setError("Please upload the digital product file.");
+            return;
+        }
         setError("");
         setSubmitting(true);
 
@@ -290,20 +309,39 @@ export default function AddProduct() {
 
                         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div>
-                                <p className="text-[13px] font-medium text-[#0D1025]">
-                                    Thumbnail image
-                                </p>
-                                <div className="mt-1.5 flex h-40 flex-col items-center justify-center border border-dashed border-[#94A3B8] bg-[#F8FAFC] px-4 text-center">
-                                    <Upload className="size-5 text-[#1E3CFF]" />
-                                    <p className="mt-2 text-[11.5px] text-[#475569]">
-                                        {thumbnailUrl
-                                            ? "Thumbnail uploaded"
-                                            : "One image, 4:3, at least 1200 px wide"}
+                                <div className="flex items-center justify-between">
+                                    <p className="text-[13px] font-medium text-[#0D1025]">
+                                        Thumbnail image
                                     </p>
+                                    {thumbnailUrl && (
+                                        <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#166534]">
+                                            <Check className="size-3.5" />
+                                            Uploaded
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="mt-1.5 flex min-h-40 flex-col items-center justify-center border border-dashed border-[#94A3B8] bg-[#F8FAFC] p-3 text-center">
+                                    {thumbnailUrl ? (
+                                        <>
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            <img
+                                                src={thumbnailUrl}
+                                                alt="Thumbnail preview"
+                                                className="h-24 w-full object-cover border border-[#E2E8F0]"
+                                            />
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Upload className="size-5 text-[#1E3CFF]" />
+                                            <p className="mt-2 text-[11.5px] text-[#475569]">
+                                                One image, 4:3, at least 1200 px wide
+                                            </p>
+                                        </>
+                                    )}
                                     <input
                                         ref={thumbInputRef}
                                         type="file"
-                                        accept="image/png,image/jpeg"
+                                        accept="image/png,image/jpeg,image/webp"
                                         onChange={handleThumbUpload}
                                         className="hidden"
                                     />
@@ -316,40 +354,82 @@ export default function AddProduct() {
                                             "mt-3 h-8 rounded-none border-[#0D1025] bg-white px-4 text-[12px] font-medium text-[#0D1025]"
                                         )}
                                     >
-                                        {uploadingThumb ? "Uploading..." : "Choose image"}
+                                        {uploadingThumb
+                                            ? "Uploading..."
+                                            : thumbnailUrl
+                                            ? "Replace image"
+                                            : "Choose image"}
                                     </button>
                                 </div>
                             </div>
 
                             <div>
-                                <p className="text-[13px] font-medium text-[#0D1025]">
-                                    Preview images
-                                </p>
-                                <div className="mt-1.5 flex h-40 flex-col items-center justify-center border border-dashed border-[#94A3B8] bg-[#F8FAFC] px-4 text-center">
-                                    <Upload className="size-5 text-[#1E3CFF]" />
-                                    <p className="mt-2 text-[11.5px] text-[#475569]">
-                                        {previewImages.length > 0
-                                            ? `${previewImages.length} preview image(s) uploaded`
-                                            : "2 to 6 images, PNG or JPG"}
+                                <div className="flex items-center justify-between">
+                                    <p className="text-[13px] font-medium text-[#0D1025]">
+                                        Preview images
                                     </p>
+                                    {previewImages.length > 0 && (
+                                        <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#166534]">
+                                            <Check className="size-3.5" />
+                                            {previewImages.length} / 6 uploaded
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="mt-1.5 flex min-h-40 flex-col items-center justify-center border border-dashed border-[#94A3B8] bg-[#F8FAFC] p-3 text-center">
+                                    {previewImages.length > 0 ? (
+                                        <div className="grid w-full grid-cols-3 gap-2">
+                                            {previewImages.map((url, idx) => (
+                                                <div
+                                                    key={`${url}-${idx}`}
+                                                    className="relative aspect-[4/3] border border-[#E2E8F0] bg-white"
+                                                >
+                                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                    <img
+                                                        src={url}
+                                                        alt={`Preview ${idx + 1}`}
+                                                        className="h-full w-full object-cover"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => removePreviewImage(idx)}
+                                                        aria-label="Remove preview image"
+                                                        className="absolute top-0.5 right-0.5 flex size-5 items-center justify-center bg-[#0D1025]/80 text-white hover:bg-[#B91C1C]"
+                                                    >
+                                                        <X className="size-3" />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <Upload className="size-5 text-[#1E3CFF]" />
+                                            <p className="mt-2 text-[11.5px] text-[#475569]">
+                                                2 to 6 images, PNG or JPG
+                                            </p>
+                                        </>
+                                    )}
                                     <input
                                         ref={previewInputRef}
                                         type="file"
                                         multiple
-                                        accept="image/png,image/jpeg"
+                                        accept="image/png,image/jpeg,image/webp"
                                         onChange={handlePreviewsUpload}
                                         className="hidden"
                                     />
                                     <button
                                         type="button"
-                                        disabled={uploadingPreviews}
+                                        disabled={uploadingPreviews || previewImages.length >= 6}
                                         onClick={() => previewInputRef.current?.click()}
                                         className={cn(
                                             buttonVariants({ variant: "outline", size: "sm" }),
                                             "mt-3 h-8 rounded-none border-[#0D1025] bg-white px-4 text-[12px] font-medium text-[#0D1025]"
                                         )}
                                     >
-                                        {uploadingPreviews ? "Uploading..." : "Choose images"}
+                                        {uploadingPreviews
+                                            ? "Uploading..."
+                                            : previewImages.length > 0
+                                            ? "Add more images"
+                                            : "Choose images"}
                                     </button>
                                 </div>
                             </div>
@@ -512,6 +592,12 @@ export default function AddProduct() {
                         <p className="text-[12.5px] leading-[1.55] text-[#475569]">
                             Your product is saved as Pending. It goes on sale after an admin approves it.
                         </p>
+
+                        {error && (
+                            <p className="mt-3 border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-[12.5px] text-[#B91C1C]">
+                                {error}
+                            </p>
+                        )}
 
                         <div className="mt-4 space-y-2.5">
                             <button
